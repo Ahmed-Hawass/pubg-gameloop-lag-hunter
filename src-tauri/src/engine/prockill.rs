@@ -155,12 +155,12 @@ fn end_process_windows(pid: u32) -> Result<(), String> {
         // identity was already pinned by the handle above.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         loop {
-            match process_name_of(pid) {
-                None => {
+            match process_status_of(pid) {
+                ProcStatus::Gone => {
                     super::logging::info(&format!("end process ok: {wanted} pid={pid}"));
                     return Ok(());
                 }
-                Some(now) => {
+                ProcStatus::Alive(Some(now)) => {
                     if !now.eq_ignore_ascii_case(&wanted) {
                         super::logging::info(&format!(
                             "end process ok (pid recycled): {wanted} pid={pid}"
@@ -170,6 +170,18 @@ fn end_process_windows(pid: u32) -> Result<(), String> {
                     if std::time::Instant::now() >= deadline {
                         super::logging::warn(&format!(
                             "end process still alive: {wanted} pid={pid}"
+                        ));
+                        return Err(PROCESS_KILL_FAILED.into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                ProcStatus::Alive(None) | ProcStatus::Unknown => {
+                    // no usable identity (snapshot failed): never
+                    // claim success without positive evidence that the
+                    // pid disappeared; keep waiting, then report failure
+                    if std::time::Instant::now() >= deadline {
+                        super::logging::warn(&format!(
+                            "end process unverified: {wanted} pid={pid}"
                         ));
                         return Err(PROCESS_KILL_FAILED.into());
                     }
@@ -198,14 +210,50 @@ fn handle_name_and_path(handle: *mut core::ffi::c_void) -> (Option<String>, Opti
     }
 }
 
-/// Live process name for a PID via one Toolhelp snapshot (no spawn, no
-/// PowerShell: an instant action must not pay a process spawn).
+/// Live status of a PID: a Toolhelp snapshot read (no spawn, no
+/// PowerShell: an instant action must not pay a process spawn), or a
+/// direct open probe when the snapshot itself fails. `Unknown` means
+/// no evidence either way and callers must not treat it as gone.
 #[cfg(windows)]
-fn process_name_of(pid: u32) -> Option<String> {
-    snapshot_entries()
-        .into_iter()
-        .find(|e| e.pid == pid)
-        .map(|e| e.name)
+enum ProcStatus {
+    Gone,
+    Alive(Option<String>),
+    Unknown,
+}
+
+#[cfg(windows)]
+fn process_status_of(pid: u32) -> ProcStatus {
+    match snapshot_entries_checked() {
+        Some(entries) => match entries.into_iter().find(|e| e.pid == pid) {
+            Some(e) => ProcStatus::Alive(Some(e.name)),
+            None => ProcStatus::Gone,
+        },
+        None => match pid_alive_probe(pid) {
+            Some(true) => ProcStatus::Alive(None),
+            Some(false) => ProcStatus::Gone,
+            None => ProcStatus::Unknown,
+        },
+    }
+}
+
+/// Direct existence check via OpenProcess: no snapshot involved.
+/// NULL + ACCESS_DENIED = process exists but we may not query it;
+/// NULL + INVALID_PARAMETER = no such pid; anything else = unknown.
+#[cfg(windows)]
+fn pid_alive_probe(pid: u32) -> Option<bool> {
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED, 0, pid);
+        if !h.is_null() {
+            CloseHandle(h);
+            return Some(true);
+        }
+        match GetLastError() {
+            ERROR_ACCESS_DENIED => Some(true),
+            ERROR_INVALID_PARAMETER => Some(false),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -228,11 +276,19 @@ pub struct ProcEntry {
 
 #[cfg(windows)]
 pub fn snapshot_entries() -> Vec<ProcEntry> {
+    snapshot_entries_checked().unwrap_or_default()
+}
+
+/// The fallible core of `snapshot_entries`: `None` when the snapshot
+/// itself could not be taken (so callers can tell "empty world" from
+/// "no data"), `Some` with every live process otherwise.
+#[cfg(windows)]
+fn snapshot_entries_checked() -> Option<Vec<ProcEntry>> {
     let mut out = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap.is_null() || snap as isize == -1 {
-            return out;
+            return None;
         }
         let mut entry = PROCESSENTRY32W {
             dw_size: std::mem::size_of::<PROCESSENTRY32W>() as u32,
@@ -240,7 +296,7 @@ pub fn snapshot_entries() -> Vec<ProcEntry> {
         };
         if Process32FirstW(snap, &mut entry) == 0 {
             CloseHandle(snap);
-            return out;
+            return None;
         }
         loop {
             let len = entry
@@ -259,7 +315,7 @@ pub fn snapshot_entries() -> Vec<ProcEntry> {
         }
         CloseHandle(snap);
     }
-    out
+    Some(out)
 }
 
 #[cfg(not(windows))]

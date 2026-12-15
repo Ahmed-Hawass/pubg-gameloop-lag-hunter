@@ -67,7 +67,10 @@ instead of on a push):
 * eslint, vitest with coverage floor, the frontend
   build (which type-checks the locale bond: `ar.ts` must match `en.ts`
   key-for-key), engine tests with all targets, clippy with `-D warnings`,
-  fmt check, both audits, and the version sync gate
+  fmt check, both audits, and the version sync (compare the `version` in
+  package.json, `tauri.conf.json` including `mainBinaryName`, and
+  `Cargo.toml`, and the latest released `## [x.y.z]` heading in
+  CHANGELOG.md; all must agree, CI is disabled so there is no job to run)
 * New user-facing strings exist in **both** locales (the build enforces this,
   but the copy itself is on you)
 * Slow IPC commands are `async` and park blocking work on

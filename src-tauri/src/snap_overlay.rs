@@ -209,11 +209,14 @@ mod win {
         Ok(())
     }
 
-    unsafe fn child_state(child: HWND) -> Option<*mut Overlay> {
-        let map = overlays().lock().unwrap_or_else(|p| p.into_inner());
-        map.values()
-            .find(|o| o.child == child as isize)
-            .map(|o| o as *const Overlay as *mut Overlay)
+    /// Run `f` on the overlay child window, if any, under the lock.
+    /// The old raw-pointer "find, unlock, deref" shape could dangle if
+    /// WM_NCDESTROY removed the entry mid-use; this one cannot.
+    unsafe fn with_child_state(child: HWND, f: impl FnOnce(&mut Overlay)) {
+        let mut map = overlays().lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(o) = map.values_mut().find(|o| o.child == child as isize) {
+            f(o);
+        }
     }
 
     unsafe fn track_leave(child: HWND) {
@@ -233,60 +236,52 @@ mod win {
         lparam: LPARAM,
     ) -> LRESULT {
         match msg {
-            WM_NCHITTEST => {
-                // THE flyout answer: over our maximize button, the OS sees
-                // a native maximize button. Hover enter rides along (the
-                // webview never sees this mouse, so the button's own
-                // :hover cannot fire - the frontend mirrors it from the
-                // enter/leave events instead).
-                if let Some(state) = child_state(hwnd) {
-                    if !(*state).hovering {
-                        (*state).hovering = true;
-                        let _ = (*state).app.emit(EVENT_ENTER, ());
+            // WM_NCHITTEST is THE flyout answer: over our maximize
+            // button, the OS sees a native maximize button. WM_NCMOUSEMOVE
+            // re-arms the enter on every move (a missed leave, e.g. across
+            // a DPI jump, heals on the next move instead of sticking).
+            // The hover enter rides along (the webview never sees this
+            // mouse, so the button's own :hover cannot fire - the
+            // frontend mirrors it from the enter/leave events instead).
+            WM_NCHITTEST | WM_NCMOUSEMOVE => {
+                with_child_state(hwnd, |o| {
+                    if !o.hovering {
+                        o.hovering = true;
+                        let _ = o.app.emit(EVENT_ENTER, ());
                     }
-                    track_leave(hwnd);
-                }
-                return HTMAXBUTTON as LRESULT;
-            }
-            WM_NCMOUSEMOVE => {
-                // re-arm enter on every move (a missed leave, e.g. across
-                // a DPI jump, heals on the next move instead of sticking).
-                if let Some(state) = child_state(hwnd) {
-                    if !(*state).hovering {
-                        (*state).hovering = true;
-                        let _ = (*state).app.emit(EVENT_ENTER, ());
-                    }
-                    track_leave(hwnd);
-                }
-                return 0;
+                });
+                track_leave(hwnd);
+                return if msg == WM_NCHITTEST {
+                    HTMAXBUTTON as LRESULT
+                } else {
+                    0
+                };
             }
             WM_NCMOUSELEAVE => {
-                if let Some(state) = child_state(hwnd) {
-                    (*state).hovering = false;
-                    (*state).pressing = false;
-                    let _ = (*state).app.emit(EVENT_LEAVE, ());
-                }
+                with_child_state(hwnd, |o| {
+                    o.hovering = false;
+                    o.pressing = false;
+                    let _ = o.app.emit(EVENT_LEAVE, ());
+                });
                 return 0;
             }
             WM_NCLBUTTONDOWN => {
                 // swallow: the click completes (or cancels) on button-up,
                 // like every native caption button.
-                if let Some(state) = child_state(hwnd) {
-                    (*state).pressing = true;
-                }
+                with_child_state(hwnd, |o| o.pressing = true);
                 return 0;
             }
             WM_NCLBUTTONUP => {
-                if let Some(state) = child_state(hwnd) {
-                    let click = (*state).pressing;
-                    (*state).pressing = false;
+                with_child_state(hwnd, |o| {
+                    let click = o.pressing;
+                    o.pressing = false;
                     // the app owns what a click DOES (toggle): this layer
                     // only reports that one happened, complete with a
                     // press that started here.
                     if click {
-                        let _ = (*state).app.emit(EVENT_CLICK, ());
+                        let _ = o.app.emit(EVENT_CLICK, ());
                     }
-                }
+                });
                 return 0;
             }
             WM_NCDESTROY => {

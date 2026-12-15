@@ -292,11 +292,22 @@ export const en = {
       action - no switch implies no preferred direction) */
   startupEnable: "Enable",
   startupDisable: "Disable",
+  /** accessible name of a row's state button: verb first, then the
+      program, then the admin-approval suffix for locked rows. One key
+      so the Arabic sentence can carry its own word order */
+  startupActionLabel: (action: "enable" | "disable", name: string, admin: boolean): string =>
+    `${action === "enable" ? "Enable" : "Disable"} ${name}${
+      admin ? " (Change as administrator)" : ""
+    }`,
   startupStateOn: "Enabled",
   startupStateOff: "Disabled",
   refresh: "Refresh",
   endTask: "End",
   endingTask: "Ending...",
+  /** accessible name of the per-row End button: the verb and the
+      program, never a bare "End" */
+  endTaskNamed: (name: string): string => `End ${name}`,
+  endingTaskNamed: (name: string): string => `Ending ${name}...`,
   endConfirmTitle: (name: string) => `End ${name}?`,
   endConfirmBody: (name: string) =>
     `${name} will close immediately and any unsaved work in it will be lost.`,
@@ -749,6 +760,9 @@ export const en = {
   /** deep link to a session id that is no longer saved (deleted meanwhile) */
   reportNotFound: "This session is no longer saved on this PC.",
   allSessions: "All sessions",
+  /** accessible name of a saved-session row: opens its report; date
+      first, then the outcome word, in the language's own order */
+  reportOpenLabel: (date: string, outcome: string): string => `Open report, ${date}, ${outcome}`,
   sessionReport: "Session report",
   whatWeFound: "What we found",
   keyMoments: "Key moments",

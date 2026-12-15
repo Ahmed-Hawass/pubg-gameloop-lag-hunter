@@ -29,7 +29,9 @@ function Assert-PngSize([string]$path, [int]$want, [string]$role) {
     Write-Error "$role not found at $path. Export it first, then re-run."
     exit 1
   }
-  $img = [System.Drawing.Bitmap]::FromFile((Join-Path (Get-Location) $path))
+  # absolutize: Join-Path would mangle an absolute -Master/-TrayIdle path
+  $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
+  $img = [System.Drawing.Bitmap]::FromFile($resolved)
   try {
     if ($img.Width -ne $want -or $img.Height -ne $want) {
       Write-Error "$role must be ${want}x${want}px, got $($img.Width)x$($img.Height)px ($path)."

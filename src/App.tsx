@@ -890,7 +890,14 @@ export default function App() {
           confirmLabel={t.dialog.exitConfirm}
           cancelLabel={t.dialog.cancel}
           onConfirm={() => {
-            void quitApp();
+            quitApp().catch((error: unknown) => {
+              const raw = typeof error === "string" ? error : String(error);
+              void logFrontendError(`quit app failed: ${raw}`).catch(() => {});
+              setExitConfirm(null);
+              setDialogTitle(t.dialog.somethingWrong);
+              setDialogBody(t.dialog.unknownErrorBody(raw));
+              setDialogKey("quit-failed");
+            });
           }}
           onClose={() => setExitConfirm(null)}
         />

@@ -12,10 +12,10 @@ import { TitleBar } from "../components/TitleBar";
 
 const apiMock = vi.hoisted(() => ({
   isWindowMaximized: vi.fn(),
-  minimizeWindow: vi.fn(),
+  minimizeWindow: vi.fn().mockResolvedValue(undefined),
   hideWindow: vi.fn(),
   onWindowResized: vi.fn(),
-  toggleMaximizeWindow: vi.fn(),
+  toggleMaximizeWindow: vi.fn().mockResolvedValue(undefined),
   syncSnapOverlay: vi.fn(),
   onSnapOverlay: vi.fn(),
 }));

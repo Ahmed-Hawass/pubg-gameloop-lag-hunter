@@ -115,7 +115,7 @@ describe("ReportsView", () => {
     // durations read naturally, spike counts ride the badge
     expect(screen.getByText(en.spikeCount(2))).toBeTruthy();
     await user.click(
-      screen.getByRole("button", { name: `2026-09-25 11:00, ${en.lagCaptured}` }),
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
     );
     // machine keys translated, never backend english in the UI
     await screen.findByText(en.diagnoses.disk_wait.title);
@@ -130,7 +130,7 @@ describe("ReportsView", () => {
     open();
     await user.click(
       await screen.findByRole("button", {
-        name: `2026-09-25 11:00, ${en.lagCaptured}`,
+        name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}`,
       }),
     );
     await screen.findByText(en.sessionReport);
@@ -138,7 +138,7 @@ describe("ReportsView", () => {
     // the list is a fresh mount: focus lands on the same row, not the top
     expect(
       await screen.findByRole("button", {
-        name: `2026-09-25 11:00, ${en.lagCaptured}`,
+        name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}`,
       }),
     ).toHaveFocus();
   });
@@ -167,9 +167,9 @@ describe("ReportsView", () => {
       .mockResolvedValueOnce(report); // B: fast
     open();
     await screen.findByText("2026-09-25 10:00");
-    await user.click(screen.getByRole("button", { name: `2026-09-25 10:00, ${en.clean}` }));
+    await user.click(screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 10:00", en.clean)}` }));
     await user.click(
-      screen.getByRole("button", { name: `2026-09-25 11:00, ${en.lagCaptured}` }),
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
     );
     // B landed
     await screen.findByText(en.diagnoses.disk_wait.title);
@@ -201,7 +201,7 @@ describe("ReportsView", () => {
     const { onDeleted } = open();
     await screen.findByText("2026-09-25 10:00");
     const row = screen
-      .getByRole("button", { name: `2026-09-25 10:00, ${en.clean}` })
+      .getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 10:00", en.clean)}` })
       .closest("li")!;
     await user.click(
       within(row).getByRole("button", { name: en.deleteSession }),
@@ -264,7 +264,7 @@ describe("ReportsView", () => {
     expect(within(totals).getByText(en.reportTotalSessions)).toBeTruthy();
     expect(within(totals).getByText(en.reportTotalIssues)).toBeTruthy();
     await user.click(
-      screen.getByRole("button", { name: `2026-09-25 11:00, ${en.lagCaptured}` }),
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
     );
     await screen.findByText(en.sessionReport);
   });
@@ -283,7 +283,7 @@ describe("ReportsView", () => {
     open();
     await screen.findByText("2026-09-25 10:00");
     await user.click(
-      screen.getByRole("button", { name: `2026-09-25 11:00, ${en.lagCaptured}` }),
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
     );
     await screen.findByText(en.keyMoments);
     // dots carry the kind severity: drops danger, load warn, notes neutral
@@ -311,7 +311,7 @@ describe("ReportsView", () => {
     open({}, true);
     await screen.findByText("2026-09-25 10:00");
     await user.click(
-      screen.getByRole("button", { name: `2026-09-25 11:00, ${en.lagCaptured}` }),
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
     );
     await screen.findByText(en.keyMoments);
     // production shape in, converted pixels out (empty clocks stay empty)

@@ -551,6 +551,9 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   align-items: center;
   justify-content: center;
   z-index: 200;
+  /* a dialog taller than the window scrolls, so its buttons stay reachable */
+  padding: 24px;
+  overflow-y: auto;
   animation: fade-in 0.15s ease;
 }
 @keyframes fade-in {
@@ -564,7 +567,9 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   border-radius: var(--radius);
   padding: 24px 26px;
   max-width: 420px;
-  width: calc(100vw - 48px);
+  width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;

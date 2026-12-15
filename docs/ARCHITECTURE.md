@@ -191,7 +191,7 @@ The disk-storm test is literally the session that started this project.
 
 A crashed session can **never** be reported as `"clean"`.
 
-`npm test -- --coverage` (Vitest) covers the frontend:
+`npm test` (Vitest) covers the frontend:
 
 * Update-modal decision flow (the once-per-version rule)
 * Error-code to dialog mapping
@@ -203,4 +203,4 @@ A crashed session can **never** be reported as `"clean"`.
 GitHub Actions is disabled repo-wide (billing lock), so nothing runs
 there until it returns: verify locally before every push with `npm run
 lint`, `npm test`, `npm run build`, `cargo test --all-targets`,
-`cargo clippy -- -D warnings`, and `cargo fmt --check`.
+`cargo clippy --all-targets -- -D warnings`, and `cargo fmt --check`.

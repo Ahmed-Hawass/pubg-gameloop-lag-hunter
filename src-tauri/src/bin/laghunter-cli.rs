@@ -207,8 +207,7 @@ fn is_live_marker(partial: bool, samples_age_secs: u64) -> bool {
 
 fn session_live(id: &str) -> bool {
     let dir = storage::sessions_root().join(id);
-    let summary: serde_json::Value = std::fs::read_to_string(dir.join("summary.json"))
-        .ok()
+    let summary: serde_json::Value = storage::read_limited(&dir.join("summary.json"))
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or(serde_json::json!({}));
     let partial = summary

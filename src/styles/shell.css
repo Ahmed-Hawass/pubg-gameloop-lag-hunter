@@ -328,11 +328,11 @@
   background: var(--border-2);
   border-radius: 2px;
 }
-:is(.content, .content > div) > :is(.reports, .sys, .procs, .checks, .tools, .about, .settings-page, .monitor)::-webkit-scrollbar-thumb:hover,
+:is(.content, .content > div) > :is(.reports, .sys, .procs, .checks, .tools, .check-list, .about, .settings-page, .monitor)::-webkit-scrollbar-thumb:hover,
 .monitor::-webkit-scrollbar-thumb:hover {
   background: var(--hover-border);
 }
-:is(.content, .content > div) > :is(.reports, .sys, .procs, .checks, .tools, .about, .settings-page, .monitor)::-webkit-scrollbar-track,
+:is(.content, .content > div) > :is(.reports, .sys, .procs, .checks, .tools, .check-list, .about, .settings-page, .monitor)::-webkit-scrollbar-track,
 .monitor::-webkit-scrollbar-track {
   background: transparent;
 }

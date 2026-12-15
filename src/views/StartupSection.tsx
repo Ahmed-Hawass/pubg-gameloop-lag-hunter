@@ -213,11 +213,12 @@ function StartupRow(props: {
 }) {
   const { entry: e, busy, onEnableRequest, onDisable } = props;
   const { t } = useLang();
-  const action = e.enabled ? t.startupDisable : t.startupEnable;
   const state = e.enabled ? t.startupStateOn : t.startupStateOff;
-  const label = e.locked
-    ? `${action} ${e.name} (${t.startupChangeAsAdmin})`
-    : `${action} ${e.name}`;
+  const label = t.startupActionLabel(
+    e.enabled ? "disable" : "enable",
+    e.name,
+    e.locked,
+  );
   return (
     <li className="proc-row">
       {e.icon_url ? (

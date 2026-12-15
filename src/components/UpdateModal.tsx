@@ -119,7 +119,13 @@ export function UpdateModal(props: {
       if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      // focus must never sit outside the modal: a plain Tab from the
+      // page behind (or a lost activeElement) re-captures it at the
+      // near edge instead of walking into the dead page
+      if (!box.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -278,8 +284,8 @@ export function UpdateModal(props: {
         {/* bullets are engine-bounded plain text from notes.json - never HTML */}
         {notes.length > 0 ? (
           <ul className="um-notes">
-            {notes.map((line, i) => (
-              <li key={i}>{line}</li>
+            {notes.map((line) => (
+              <li key={line}>{line}</li>
             ))}
           </ul>
         ) : (

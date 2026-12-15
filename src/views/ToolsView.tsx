@@ -187,7 +187,7 @@ export function ToolsView(props: {
     // share one row shape instead of repeating this button
     const backBtn = (
       <button className="focus-ring-inset back-btn" onClick={goBack}>
-        <ArrowLeft size={16} />
+        <ArrowLeft size={16} aria-hidden="true" />
         {t.toolsBack}
       </button>
     );

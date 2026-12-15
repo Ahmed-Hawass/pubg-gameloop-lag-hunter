@@ -11,18 +11,21 @@ fn parts(v: &str) -> Vec<u64> {
 
 // >0 when remote is newer than local, 0 when equal, <0 when older.
 // Non-numeric components compare as 0 - malformed input can never claim
-// an update that isn't there.
+// an update that isn't there. Values are compared directly as u64:
+// casting through i64 would wrap components >= 2^63 negative.
 pub fn compare(remote: &str, local: &str) -> i64 {
     let (a, b) = (parts(remote), parts(local));
     let len = a.len().max(b.len());
-    let mut cmp = 0i64;
     for i in 0..len {
-        cmp = (a.get(i).copied().unwrap_or(0) as i64) - (b.get(i).copied().unwrap_or(0) as i64);
-        if cmp != 0 {
-            return cmp;
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        match x.cmp(&y) {
+            std::cmp::Ordering::Greater => return 1,
+            std::cmp::Ordering::Less => return -1,
+            std::cmp::Ordering::Equal => {}
         }
     }
-    cmp
+    0
 }
 
 /// True when the remote release tag is strictly newer than the running app.

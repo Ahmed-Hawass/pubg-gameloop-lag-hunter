@@ -602,9 +602,13 @@ fn set_tweak_elevated_powerplan(value: u32) -> Result<TweakResult, String> {
         if let Some(ref prev) = previous {
             if !super::system::is_performance_plan("", prev) {
                 let prev = prev.clone();
-                let _ = super::settings::update(|s| {
+                if let Err(e) = super::settings::update(|s| {
                     s.previous_power_guid = Some(prev);
-                });
+                }) {
+                    super::logging::warn(&format!(
+                        "settings write failed: previous_power_guid: {e}"
+                    ));
+                }
             }
         }
     }
@@ -626,9 +630,11 @@ fn set_tweak_elevated_powerplan(value: u32) -> Result<TweakResult, String> {
         // The restore target is consumed by a successful OFF transition;
         // leaving it behind can make a later toggle restore an unrelated,
         // stale scheme.
-        let _ = super::settings::update(|s| {
+        if let Err(e) = super::settings::update(|s| {
             s.previous_power_guid = None;
-        });
+        }) {
+            super::logging::warn(&format!("settings write failed: previous_power_guid: {e}"));
+        }
     }
     super::logging::info(&format!("tweak powerplan set: on={on} verified={verified}"));
     // previous stays None: TweakResult.previous is a numeric leftover the
@@ -824,13 +830,23 @@ pub fn validate_pagefile_sizes(
     let free = free_mb.ok_or_else(|| "PF_NO_SPACE".to_string())?;
     let min_mb: u64 = min_raw.parse().unwrap_or(u64::MAX);
     let max_mb: u64 = max_raw.parse().unwrap_or(u64::MAX);
+    // 10 digits can exceed the DWORD the registry actually stores:
+    // refuse rather than truncate on the way out
+    if min_mb > u32::MAX as u64 {
+        return Err("PF_INITIAL_INVALID".into());
+    }
+    if max_mb > u32::MAX as u64 {
+        return Err("PF_MAX_INVALID".into());
+    }
     if min_mb < PAGEFILE_MIN_MB as u64 || min_mb > free {
         return Err("PF_INITIAL_INVALID".into());
     }
     if max_mb < min_mb || max_mb > free {
         return Err("PF_MAX_INVALID".into());
     }
-    Ok((min_mb as u32, max_mb as u32))
+    let lo = u32::try_from(min_mb).map_err(|_| "PF_INITIAL_INVALID".to_string())?;
+    let hi = u32::try_from(max_mb).map_err(|_| "PF_MAX_INVALID".to_string())?;
+    Ok((lo, hi))
 }
 
 /// Validate a whole editor request against a live drive list and the
@@ -884,10 +900,12 @@ pub fn pagefile_warning(mode: PagefileRequestMode, max_mb: u32) -> Option<String
     }
 }
 
-/// Write the desired state (runs ELEVATED, child side): set the global
-/// flag, then rewrite ONLY the selected drive's PagingFiles entry
-/// (every other drive survives byte-for-byte, including the legacy `?:`
-/// marker. Automatic on preserves the entries untouched (the flag takes
+/// Write the desired state (runs ELEVATED, child side). Non-automatic:
+/// rewrite ONLY the selected drive's PagingFiles entry first (every
+/// other drive survives byte-for-byte, including the legacy `?:` marker),
+/// then set the global flag last, so a killed child leaves the machine
+/// on automatic management rather than a half-applied state.
+/// Automatic on preserves the entries untouched (the flag takes
 /// precedence; fully reversible). Full-value rewrite = delete+recreate
 /// at the registry level, which sidesteps the silent in-place-shrink
 /// failure Windows is known for. Any failure past validation is the one
@@ -905,7 +923,10 @@ fn write_pagefile_raw(valid: &ValidatedPagefileApply) -> Result<(), String> {
             winreg::enums::KEY_SET_VALUE | winreg::enums::KEY_QUERY_VALUE,
         )
         .map_err(|_| "PF_WRITE_FAILED".to_string())?;
-    let previous_auto: u32 = key
+    // Read the flag up front as a readability gate: the child will be
+    // asked to mutate this key, and a key we cannot query is not one we
+    // can honestly mutate either. (Writes go entries-first, flag-last.)
+    let _flag_readable: u32 = key
         .get_value("AutomaticManagedPagefile")
         .map_err(|_| "PF_WRITE_FAILED".to_string())?;
     if valid.automatic {
@@ -924,12 +945,15 @@ fn write_pagefile_raw(valid: &ValidatedPagefileApply) -> Result<(), String> {
         Err(_) => return Err("PF_WRITE_FAILED".into()),
     };
     let entries = rebuild_pagefile_entries(current, &drive, valid.mode, valid.min_mb, valid.max_mb);
-    key.set_value("AutomaticManagedPagefile", &(valid.automatic as u32))
-        .map_err(|_| "PF_WRITE_FAILED".to_string())?;
+    // Entries FIRST, the global flag LAST: if the elevated child is
+    // killed between the two writes, the machine stays on automatic
+    // management (flag still 1, stale entries ignored) instead of a
+    // half-applied state with no pagefile at all.
     if key.set_value("PagingFiles", &entries).is_err() {
-        let _ = key.set_value("AutomaticManagedPagefile", &previous_auto);
         return Err("PF_WRITE_FAILED".into());
     }
+    key.set_value("AutomaticManagedPagefile", &(valid.automatic as u32))
+        .map_err(|_| "PF_WRITE_FAILED".to_string())?;
     Ok(())
 }
 
@@ -1139,12 +1163,14 @@ pub fn set_pagefile_settings_parent(
 /// Record a pending reboot (parent side, after a verified page file
 /// write): which tweak plus the uptime clock. Self-clearing on reboot.
 fn mark_pending_restart() {
-    let _ = super::settings::update(|s| {
+    if let Err(e) = super::settings::update(|s| {
         s.pending_restart = Some(super::settings::PendingRestart {
             tweak: PAGEFILE_SETTINGS_ID.into(),
             at_uptime_ms: super::system::boot_uptime_ms(),
         });
-    });
+    }) {
+        super::logging::warn(&format!("settings write failed: pending_restart: {e}"));
+    }
 }
 
 pub fn set_tweak_direct(id: &str, value: u32) -> Result<TweakResult, String> {

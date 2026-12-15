@@ -305,7 +305,7 @@ export function SystemView(props: { active?: boolean }) {
         <h3 className="sys-title">{t.storageTitle}</h3>
         <ul className="card spec-list">
           {shownDisks.length > 0 ? (
-            shownDisks.map((d, i) => {
+            shownDisks.map((d) => {
               const kind = diskKindLabel(d.media, d.bus);
               const pct = diskUsedPct(d.size_gb, d.free_gb);
               const sub = [
@@ -316,7 +316,7 @@ export function SystemView(props: { active?: boolean }) {
                 .filter((s) => s != null && s !== "")
                 .join(" · ");
               return (
-                <li key={i} className="spec-row">
+                <li key={d.name} className="spec-row">
                   <span className="spec-row-main">
                     <span className="icon-tile icon-func">
                       <HardDrive size={15} />

@@ -219,7 +219,13 @@ export function Dialog(
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        // focus must never be able to sit outside the dialog: a plain
+        // Tab from the page behind (or a lost activeElement) re-captures
+        // it at the near edge instead of walking into the background
+        if (!box.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
         } else if (!e.shiftKey && document.activeElement === last) {
