@@ -151,7 +151,7 @@ npx tauri dev
 
 ### Prerequisites
 
-* [Node.js 22+](https://nodejs.org/) (the version CI builds and tests with)
+* [Node.js 22+](https://nodejs.org/) (the version the project is built and tested with)
 * [Rust 1.77.2+](https://rustup.rs/) with the MSVC toolchain
 
 ### Release Build

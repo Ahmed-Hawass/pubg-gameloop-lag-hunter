@@ -439,6 +439,7 @@ export function PagefileEditor(props: {
           title={t.rebootTitle}
           body={t.rebootBody}
           kind="confirm"
+          danger
           confirmLabel={t.rebootNow}
           cancelLabel={t.rebootLater}
           onConfirm={() => {

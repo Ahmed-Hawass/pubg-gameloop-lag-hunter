@@ -55,7 +55,7 @@ let enginePush!: (ev: { payload: StatusPayload }) => void;
 vi.mock("../bridge", () => ({
   api: apiMock,
   setWebviewZoom: setWebviewZoomMock,
-  quitApp: vi.fn(),
+  quitApp: vi.fn().mockResolvedValue(undefined),
   hideWindow: vi.fn().mockResolvedValue(undefined),
   revealWindow: vi.fn().mockResolvedValue(undefined),
   setTrayActive: vi.fn().mockResolvedValue(undefined),

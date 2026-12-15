@@ -1,10 +1,13 @@
 > **Windows-only project.** The Rust engine spawns `typeperf`, `nvidia-smi`,
-> and `tasklist`, all Windows surfaces. CI runs on `windows-latest` only.
+> and `tasklist`, all Windows surfaces. When Actions is re-enabled, CI runs
+> on `windows-latest` only.
 
 # Continuous Integration
 
-Every push and pull request runs the full verification chain that keeps this
-project honest:
+GitHub Actions is currently disabled repo-wide (billing lock), so nothing
+runs automatically today. Until it is re-enabled, this is the verification
+chain to run locally before every push, and it is what runs on every push
+and pull request once Actions is back:
 
 | Check | What it protects |
 | --- | --- |

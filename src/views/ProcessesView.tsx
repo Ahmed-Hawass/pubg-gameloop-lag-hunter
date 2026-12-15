@@ -287,7 +287,7 @@ function ProcRow(props: {
           type="button"
           className="focus-ring row-act proc-end"
           disabled={ending}
-          aria-label={`${ending ? endingLabel : endLabel} ${label}`}
+          aria-label={ending ? t.endingTaskNamed(label) : t.endTaskNamed(label)}
           onClick={onEnd}
         >
           {ending ? endingLabel : endLabel}

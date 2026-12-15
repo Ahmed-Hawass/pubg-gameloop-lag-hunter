@@ -293,7 +293,7 @@ export function ReportsView(props: {
               setReport(null);
             }}
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={16} aria-hidden="true" />
             {t.allSessions}
           </button>
         </div>
@@ -314,11 +314,11 @@ export function ReportsView(props: {
         {report.findings.length > 0 ? (
           <section className="report-section">
             <h3>{t.whatWeFound}</h3>
-            {report.findings.map((f, i) => {
+            {report.findings.map((f) => {
               const copy = t.diagnoses[f.key] ?? { title: f.title, simple: f.simple, fix: f.fix };
               return (
                 <NoteCard
-                  key={i}
+                  key={f.key}
                   title={copy.title}
                   simple={copy.simple}
                   fix={copy.fix}
@@ -355,7 +355,7 @@ export function ReportsView(props: {
           </button>
           {momentsOpen ? (
             <ul className="card report-moments">
-              {report.highlights.map((h, i) => {
+              {report.highlights.map((h) => {
                 const base = t.highlights[h.kind] ?? h.kind;
                 // empty clocks ride summary entries (nothing happened at a
                 // time); live ones follow the OS convention like the feed
@@ -363,7 +363,7 @@ export function ReportsView(props: {
                 const dur = h.dur_sec ? ` - ${fmtListDur(Math.round(h.dur_sec), { m: t.minUnit, s: t.secUnit })}` : "";
                 const tone = highlightTone(h.kind);
                 return (
-                  <li key={i} className={tone === "" ? undefined : tone}>
+                  <li key={`${h.kind}|${h.clock}|${h.dur_sec ?? ""}`} className={tone === "" ? undefined : tone}>
                     {`${base}${dur}${clock}`}
                   </li>
                 );
@@ -377,10 +377,10 @@ export function ReportsView(props: {
           <section className="report-section">
             <h3>{t.theNumbers}</h3>
             <ul className="card report-metrics">
-              {report.metrics_summary.map((m, i) => {
+              {report.metrics_summary.map((m) => {
                 const fmt = t.metrics[m.key];
                 return (
-                  <li key={i}>
+                  <li key={m.key}>
                     {fmt ? fmt(Math.round(m.value)) : `${m.key}: ${m.value}`}
                   </li>
                 );
@@ -462,7 +462,7 @@ export function ReportsView(props: {
                   <button
                     type="button"
                     className="focus-ring-inset sl-open"
-                    aria-label={`${e.date}, ${meta.label}`}
+                    aria-label={t.reportOpenLabel(e.date, meta.label)}
                     ref={rowRef(e.id)}
                     onClick={() => openReport(e.id)}
                   >

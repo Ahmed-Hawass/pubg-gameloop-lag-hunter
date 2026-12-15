@@ -161,7 +161,13 @@ pub fn load() -> Settings {
     if migration_kind(&text) == MigrationKind::Current {
         return sanitize_settings(parse_settings_text(&text));
     }
-    update(|s| s.clone()).unwrap_or_else(|_| upgrade_text(&text).0)
+    update(|s| s.clone()).unwrap_or_else(|e| {
+        // migration succeeded in memory but the re-save failed (disk full,
+        // file locked): log it, or every launch re-pays the migration
+        // while looking "fine" from the outside
+        super::logging::warn(&format!("settings migration save failed: {e}"));
+        upgrade_text(&text).0
+    })
 }
 
 /// What on-disk shape was found: modern files need nothing, v2 files need
@@ -264,7 +270,7 @@ fn upgrade_text(text: &str) -> (Settings, bool) {
             }
             // 2) sensitivity from prefs, if present - kept as a mute legacy value
             let mut retire = false;
-            if let Ok(prefs_text) = fs::read_to_string(prefs_path()) {
+            if let Some(prefs_text) = super::storage::read_limited(&prefs_path()) {
                 retire = true;
                 if let Ok(p) = serde_json::from_str::<serde_json::Value>(&prefs_text) {
                     if let Some(s) = p.get("sensitivity").and_then(|x| x.as_str()) {

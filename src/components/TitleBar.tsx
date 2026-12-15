@@ -56,7 +56,9 @@ export function TitleBar(props: {
     const unlisten = onSnapOverlay((kind) => {
       if (kind === "enter") setSnapHover(true);
       else if (kind === "leave") setSnapHover(false);
-      else void toggleMaximizeWindow();
+      else void toggleMaximizeWindow().catch((e) => {
+        void logFrontendError(`toggle maximize failed: ${String(e)}`).catch(() => {});
+      });
     });
     return () => {
       unlisten.then((f) => f()).catch(() => {});
@@ -137,7 +139,9 @@ export function TitleBar(props: {
             className="focus-ring-inset"
             aria-label={t.minimize}
             onClick={() => {
-              void minimizeWindow();
+              void minimizeWindow().catch((e) => {
+                void logFrontendError(`minimize failed: ${String(e)}`).catch(() => {});
+              });
             }}
           >
             <Minus size={13} />
@@ -149,7 +153,9 @@ export function TitleBar(props: {
             className={`focus-ring-inset${snapHover ? " snap-hover" : ""}`}
             aria-label={maximized ? t.restore : t.maximize}
             onClick={() => {
-              void toggleMaximizeWindow();
+              void toggleMaximizeWindow().catch((e) => {
+                void logFrontendError(`toggle maximize failed: ${String(e)}`).catch(() => {});
+              });
             }}
           >
             {maximized ? <PictureInPicture2 size={13} /> : <Square size={13} />}

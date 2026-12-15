@@ -52,7 +52,8 @@ pub(crate) const MAX_LOCAL_META_BYTES: u64 = 2 * 1024 * 1024;
 /// planted file can exhaust memory (panic=abort would kill the app).
 /// TOCTOU-safe: the cap is enforced DURING the read via take(), not by a
 /// prior metadata check (a file growing between stat and read can't bypass).
-pub(crate) fn read_limited(path: &Path) -> Option<String> {
+/// Public because the CLI bin shares this bound with the engine.
+pub fn read_limited(path: &Path) -> Option<String> {
     use std::io::Read;
     let file = fs::File::open(path).ok()?;
     let mut limited = file.take(MAX_LOCAL_META_BYTES + 1);
@@ -696,7 +697,13 @@ fn validate_session_id(id: &str) -> Result<(), String> {
     if rest.len() < 17 {
         return Err("invalid session id".into());
     }
-    let (head, suffix) = rest.split_at(17);
+    // `rest.len() >= 17` counts bytes, not chars: a multi-byte UTF-8
+    // scalar can straddle byte 17, and `split_at` would panic on a
+    // non-boundary (panic = "abort" in release). `get` refuses instead.
+    let Some(head) = rest.get(..17) else {
+        return Err("invalid session id".into());
+    };
+    let suffix = &rest[17..];
     let b = head.as_bytes();
     // YYYY-MM-DD_HHMMSS
     for &i in &[4, 7] {
@@ -1296,6 +1303,10 @@ mod tests {
         assert!(validate_session_id("session-2026-08-31_001952").is_ok());
         assert!(validate_session_id("session-2026-08-31_001952-2").is_ok());
         assert!(validate_session_id("session-2026-08-31_00195").is_err());
+        // a multi-byte scalar straddling byte 17 must refuse, never panic
+        // (release builds abort the process on panic)
+        assert!(validate_session_id("session-2026-11-05_1234世").is_err());
+        assert!(validate_session_id("session-2026-11-05_00000世").is_err());
         // a well-formed id that simply doesn't exist = clean error, no panic
         assert!(delete_session("session-2026-08-31_000000").is_err());
     }

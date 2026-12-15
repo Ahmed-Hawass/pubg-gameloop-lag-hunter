@@ -328,7 +328,7 @@ fn load_system_cache() -> Option<SystemInfo> {
         super::logging::info("rig profile disk cache expired");
         return None;
     }
-    let text = fs::read_to_string(path).ok()?;
+    let text = super::storage::read_limited(&path)?;
     serde_json::from_str(&text).ok()
 }
 
@@ -351,7 +351,7 @@ fn load_system_disks_cache() -> Option<Vec<DiskInfo>> {
         super::logging::info("system disk cache expired");
         return None;
     }
-    let text = fs::read_to_string(path).ok()?;
+    let text = super::storage::read_limited(&path)?;
     serde_json::from_str(&text).ok()
 }
 

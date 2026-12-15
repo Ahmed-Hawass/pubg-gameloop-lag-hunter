@@ -16,12 +16,17 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Start Scan now bases its message and diagnostic log on one detection snapshot, excludes Lag Hunter itself from GameLoop detection, and avoids claiming GameLoop is absent when installation evidence is inconclusive.
 - The window now opens at the saved interface size instead of briefly showing the default size.
 - Closing the update window, or leaving it for another dialog, no longer leaves the exit confirm claiming a download is still running.
-- Back in Tools and Reports returns keyboard focus to the card or session row that opened the page, and changing a welcome slide focuses its heading instead of dropping focus to the page.
+- Back in Tools and Reports returns keyboard focus to the card or session row that opened the page.
+- Changing a welcome slide focuses its heading instead of dropping focus to the page.
 - The welcome slide counter is translated for screen readers instead of reading a hardcoded "1 / 2".
 - Locked startup rows name the action in their screen-reader label, for example "Disable X (Change as administrator)", instead of only the approval.
 - The startup list no longer scans the registry on window focus while its tab is hidden.
 - The Arabic name for the Print Spooler now reads as the Windows service, not a description of print caching.
 - The CLI banner and the engine probe result use a colon before the detail, matching the documented output.
+- The app no longer stops unexpectedly when it finds a saved session with an unexpected folder name.
+- Keyboard focus can no longer leave an open dialog and wander into the page behind it.
+- A dialog taller than the window now scrolls, so its buttons always stay reachable.
+- The restart-now confirm is marked as destructive, like every other action that cannot be undone.
 
 ### Security
 - Update downloads trust the current certificate roots, including the removal of distrusted intermediates.

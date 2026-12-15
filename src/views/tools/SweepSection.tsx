@@ -284,7 +284,7 @@ export function SweepSection(props: {
               <button
                 type="button"
                 className="focus-ring-inset switch-hint"
-                aria-label={clName(c.id)}
+                aria-label={t.hintAbout(clName(c.id))}
                 onClick={() => {
                   showHint(clName(c.id), clHintBody(c.id));
                 }}
@@ -316,6 +316,12 @@ export function SweepSection(props: {
   /** scanned this session (either group): the work card replaces the
       idle hero from here on */
   const clScanned = clScan !== null || clDeep !== null;
+  /** both groups' rows for the three verdict notes: computed once
+      instead of spelled out three times */
+  const allScannedCategories = [
+    ...(clScan?.categories ?? []),
+    ...(clDeep?.categories ?? []),
+  ];
   const clAllTicked =
     clTickable.length > 0 && clTickable.every((c) => clChecked.includes(c.id));
   const toggleClAll = () => {
@@ -461,32 +467,16 @@ export function SweepSection(props: {
               "--" everywhere must never read as "nothing to clean".
               Both groups count: deep rows join the verdict once
               scanned. */}
-          {(clScan ?? clDeep) &&
-          !clBusy &&
-          [
-            ...(clScan?.categories ?? []),
-            ...(clDeep?.categories ?? []),
-          ].every((c) => c.bytes == null) ? (
+          {(clScan ?? clDeep) && !clBusy && allScannedCategories.every((c) => c.bytes == null) ? (
             <p className="tool-note">{t.cleanupScanFailed}</p>
           ) : null}
           {(clScan ?? clDeep) &&
           !clBusy &&
-          [
-            ...(clScan?.categories ?? []),
-            ...(clDeep?.categories ?? []),
-          ].some((c) => c.bytes != null) &&
-          [
-            ...(clScan?.categories ?? []),
-            ...(clDeep?.categories ?? []),
-          ].every((c) => (c.bytes ?? 0) <= 0) ? (
+          allScannedCategories.some((c) => c.bytes != null) &&
+          allScannedCategories.every((c) => (c.bytes ?? 0) <= 0) ? (
             <p className="tool-note">{t.cleanupNothing}</p>
           ) : null}
-          {(clScan ?? clDeep) &&
-          !clBusy &&
-          [
-            ...(clScan?.categories ?? []),
-            ...(clDeep?.categories ?? []),
-          ].some((c) => c.partial) ? (
+          {(clScan ?? clDeep) && !clBusy && allScannedCategories.some((c) => c.partial) ? (
             <p className="tool-note">{t.cleanupPartialNote}</p>
           ) : null}
           {/* live progress: one step per category (honest granularity,

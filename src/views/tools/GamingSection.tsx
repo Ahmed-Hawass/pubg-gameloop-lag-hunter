@@ -97,7 +97,11 @@ export function GamingSection(props: {
   useEffect(() => {
     if (!linkTarget || linkTarget === "pagefile" || !tweaks.ready) return;
     const target = linkTarget;
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-tweak="${target}"]`);
+    // match by dataset equality, never selector interpolation: linkTarget
+    // is a string from the parent and must not reshape the query
+    const row = [
+      ...(listRef.current?.querySelectorAll<HTMLElement>("[data-tweak]") ?? []),
+    ].find((el) => el.dataset.tweak === target);
     if (!row) {
       // the linked row is not rendered on this machine (hidden and not
       // revealed, never disabled): clear the link instead of re-firing

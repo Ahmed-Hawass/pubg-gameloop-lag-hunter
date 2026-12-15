@@ -62,6 +62,7 @@ fn write_line_to(dir: &Path, level: &str, msg: &str) {
     // for the length of that spawn.
     let iso = sampler::iso_now();
     let clock = iso.get(11..23).unwrap_or(&iso).to_string();
+    let msg = sanitize_line(msg);
     let _guard = LOG_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let _ = fs::create_dir_all(dir);
     if level != "WARN" && level != "ERROR" && file_too_big(dir) {
@@ -90,15 +91,21 @@ fn write_line(level: &str, msg: &str) {
 }
 
 /// One log line, one message: every control character that could end or
-/// reshape the line becomes a space, then the text is cut to `max` chars.
-/// The frontend owns this text, so a raw newline would let it FORGE a log
-/// line (the writer appends one line per message).
-pub fn flatten(text: &str, max: usize) -> String {
-    let flat: String = text
-        .chars()
+/// reshape the line becomes a space. The frontend owns this text, so a
+/// raw newline would let it FORGE a log line (the writer appends one
+/// line per message). Applied at the writer choke point (no length cap,
+/// so full detail survives) and inside `flatten` (with the caller's cap).
+fn sanitize_line(text: &str) -> String {
+    text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    flat.chars().take(max).collect()
+        .collect()
+}
+
+/// One log line, one message: sanitize as `sanitize_line`, then cut to
+/// `max` chars. The frontend owns this text, so a raw newline would
+/// let it FORGE a log line (the writer appends one line per message).
+pub fn flatten(text: &str, max: usize) -> String {
+    sanitize_line(text).chars().take(max).collect()
 }
 
 pub fn info(msg: &str) {
@@ -188,6 +195,7 @@ pub fn init_panic_hook() {
                 .unwrap_or_else(|| "unknown".into())
         );
         // direct write, no LOG_LOCK: see the doc comment above
+        let msg = sanitize_line(&msg);
         let _ = fs::create_dir_all(logs_dir());
         if let Ok(mut f) = fs::OpenOptions::new()
             .create(true)

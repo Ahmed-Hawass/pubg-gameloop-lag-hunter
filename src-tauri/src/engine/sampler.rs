@@ -243,11 +243,16 @@ impl Drop for SpawnedProcess {
 ///
 /// A PID is a NUMBER, not an identity: Windows recycles them, so a child
 /// that died earlier can leave its number pointing at an innocent process
-/// by the time the session stops. Before killing, the image behind the
-/// number is re-read and compared with the executable we spawned - a
-/// mismatch means the number was recycled, and the kill is skipped.
+/// by the time the session stops. The child's actual image path is
+/// captured NOW, before recycling matters, and the reaper only acts when
+/// the path still matches: a mismatch means the number was recycled, and
+/// the kill is skipped. Name-only compare remains as the fallback when the
+/// path cannot be queried at either end.
 fn spawn_source_watchdog(pid: u32, expected_exe: &str, running: Arc<AtomicBool>) {
     let expected = expected_exe.to_ascii_lowercase();
+    // capture the exact image we spawned, before the session even starts;
+    // the reaper double-checks against this, never just the file name
+    let expected_path = crate::engine::system::process_image_path(pid);
     #[cfg(windows)]
     thread::spawn(move || {
         loop {
@@ -260,14 +265,20 @@ fn spawn_source_watchdog(pid: u32, expected_exe: &str, running: Arc<AtomicBool>)
         let Some(path) = crate::engine::system::process_image_path(pid) else {
             return; // already gone: nothing to reap
         };
-        let file = path
-            .rsplit(['\\', '/'])
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if file != expected {
+        let matches = match &expected_path {
+            Some(spawned) => path.eq_ignore_ascii_case(spawned),
+            None => {
+                let file = path
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                file == expected
+            }
+        };
+        if !matches {
             super::logging::warn(&format!(
-                "watchdog skipped pid {pid}: it runs {file}, not our {expected}"
+                "watchdog skipped pid {pid}: image no longer matches the spawned {expected}"
             ));
             return;
         }

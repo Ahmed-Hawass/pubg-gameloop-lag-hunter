@@ -331,11 +331,20 @@ export const ar: Locale = {
       action - no switch implies no preferred direction) */
   startupEnable: "تمكين",
   startupDisable: "تعطيل",
+  /** الاسم القابل للوصول لزر الحالة في الصف: الفعل ثم اسم البرنامج،
+      وبعده لاحقة موافقة المسؤول إن كان التفعيل مقفلًا. مفتاح واحد
+      بترتيب الكلمات العربي بدل لصق الأجزاء */
+  startupActionLabel: (action: "enable" | "disable", name: string, admin: boolean): string =>
+    `${action === "enable" ? "تمكين" : "تعطيل"} ${name}${admin ? " (تغيير كمسؤول)" : ""}`,
   startupStateOn: "مفعّل",
   startupStateOff: "موقوف",
   refresh: "تحديث",
   endTask: "إنهاء",
   endingTask: "جارٍ الإنهاء...",
+  /** الاسم القابل للوصول لزر إنهاء التطبيق في الصف: الفعل واسم البرنامج،
+      لا كلمة "إنهاء" مجردة */
+  endTaskNamed: (name: string): string => `إنهاء ${name}`,
+  endingTaskNamed: (name: string): string => `جارٍ إنهاء ${name}...`,
   endConfirmTitle: (name: string) => `إنهاء ${name}؟`,
   endConfirmBody: (name: string) =>
     `سيُغلق ${name} فورًا، وسيضيع أي عمل غير محفوظ فيه.`,
@@ -807,6 +816,9 @@ export const ar: Locale = {
   /** deep link to a session id that is no longer saved (deleted meanwhile) */
   reportNotFound: "لم تعد هذه الجلسة محفوظة على هذا الجهاز.",
   allSessions: "كل الجلسات",
+  /** الاسم القابل للوصول لصف جلسة محفوظة: يفتح تقريرها؛ التاريخ أولًا
+      ثم كلمة النتيجة، ومفتاح واحد بدل لصق الأجزاء */
+  reportOpenLabel: (date: string, outcome: string): string => `فتح التقرير، ${date}، ${outcome}`,
   sessionReport: "تقرير الجلسة",
   whatWeFound: "ما وجدناه",
   keyMoments: "اللحظات المهمة",

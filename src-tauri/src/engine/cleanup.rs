@@ -374,7 +374,7 @@ fn clear_clean_sidecar() {
 /// to freed bytes. Missing or corrupt means unknown, never zero.
 fn take_clean_sidecar() -> std::collections::HashMap<String, u64> {
     let path = clean_sidecar_path();
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let text = super::storage::read_limited(&path).unwrap_or_default();
     let _ = std::fs::remove_file(&path);
     parse_clean_sidecar(&text)
 }
