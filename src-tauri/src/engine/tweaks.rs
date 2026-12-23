@@ -120,6 +120,13 @@ pub struct TweakResult {
     pub verified: bool,
 }
 
+/// Map a registry tool failure to its machine key, keeping the technical
+/// detail in the app log: dialogs show the localized key, never raw prose.
+fn reg_error(key: &str, context: &str, e: &dyn std::fmt::Display) -> String {
+    super::logging::warn(&format!("tweak registry {context}: {e}"));
+    key.to_string()
+}
+
 /// Live DWORD read from an HKCU subkey. Ok(None) = value does not exist.
 /// Errors (missing KEY, access denied) travel as Err - a probe failure is
 /// never silently conflated with "value missing" (that conflation is what
@@ -128,12 +135,16 @@ fn read_dword(subkey: &str, name: &str) -> Result<Option<u32>, String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let key = hkcu
         .open_subkey(subkey)
-        .map_err(|e| format!("cannot open {subkey}: {e}"))?;
+        .map_err(|e| reg_error("TWEAK_READ_FAILED", &format!("open {subkey}"), &e))?;
     match key.get_value::<u32, _>(name) {
         Ok(v) => Ok(Some(v)),
         // NotFound on the VALUE: the key exists, the value never was set
         Err(ref e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("cannot read {subkey}\\{name}: {e}")),
+        Err(e) => Err(reg_error(
+            "TWEAK_READ_FAILED",
+            &format!("read {subkey}\\{name}"),
+            &e,
+        )),
     }
 }
 
@@ -144,9 +155,9 @@ fn write_dword(subkey: &str, name: &str, value: u32) -> Result<(), String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (key, _) = hkcu
         .create_subkey(subkey)
-        .map_err(|e| format!("cannot open/create {subkey}: {e}"))?;
+        .map_err(|e| reg_error("TWEAK_WRITE_FAILED", &format!("open/create {subkey}"), &e))?;
     key.set_value(name, &value)
-        .map_err(|e| format!("cannot write {subkey}\\{name}: {e}"))
+        .map_err(|e| reg_error("TWEAK_WRITE_FAILED", &format!("write {subkey}\\{name}"), &e))
 }
 
 /// Write a string value to an HKCU subkey, creating the KEY if absent
@@ -157,10 +168,10 @@ fn write_string(subkey: &str, name: &str, value: &str) -> Result<(), String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (key, _) = hkcu
         .create_subkey(subkey)
-        .map_err(|e| format!("cannot open/create {subkey}: {e}"))?;
+        .map_err(|e| reg_error("TWEAK_WRITE_FAILED", &format!("open/create {subkey}"), &e))?;
     let owned = value.to_string();
     key.set_value(name, &owned)
-        .map_err(|e| format!("cannot write {subkey}\\{name}: {e}"))
+        .map_err(|e| reg_error("TWEAK_WRITE_FAILED", &format!("write {subkey}\\{name}"), &e))
 }
 
 /// Delete a registry VALUE, succeeding when there is nothing to delete
@@ -176,12 +187,22 @@ fn delete_value(subkey: &str, name: &str) -> Result<(), String> {
     let key = match hkcu.open_subkey_with_flags(subkey, winreg::enums::KEY_SET_VALUE) {
         Ok(k) => k,
         Err(ref e) if e.kind() == NotFound => return Ok(()),
-        Err(e) => return Err(format!("cannot open {subkey}: {e}")),
+        Err(e) => {
+            return Err(reg_error(
+                "TWEAK_WRITE_FAILED",
+                &format!("open {subkey} for delete"),
+                &e,
+            ))
+        }
     };
     match key.delete_value(name) {
         Ok(()) => Ok(()),
         Err(ref e) if e.kind() == NotFound => Ok(()),
-        Err(e) => Err(format!("cannot delete {subkey}\\{name}: {e}")),
+        Err(e) => Err(reg_error(
+            "TWEAK_WRITE_FAILED",
+            &format!("delete {subkey}\\{name}"),
+            &e,
+        )),
     }
 }
 
@@ -194,12 +215,22 @@ fn read_string(subkey: &str, name: &str) -> Result<Option<String>, String> {
     let key = match hkcu.open_subkey(subkey) {
         Ok(k) => k,
         Err(ref e) if e.kind() == NotFound => return Ok(None),
-        Err(e) => return Err(format!("cannot open {subkey}: {e}")),
+        Err(e) => {
+            return Err(reg_error(
+                "TWEAK_READ_FAILED",
+                &format!("open {subkey}"),
+                &e,
+            ))
+        }
     };
     match key.get_value::<String, _>(name) {
         Ok(v) => Ok(Some(v)),
         Err(ref e) if e.kind() == NotFound => Ok(None),
-        Err(e) => Err(format!("cannot read {subkey}\\{name}: {e}")),
+        Err(e) => Err(reg_error(
+            "TWEAK_READ_FAILED",
+            &format!("read {subkey}\\{name}"),
+            &e,
+        )),
     }
 }
 
@@ -208,7 +239,7 @@ fn read_string(subkey: &str, name: &str) -> Result<Option<String>, String> {
 /// In-process winreg: milliseconds per flip.
 pub fn set_dvr(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("dvr value must be 0 or 1".into());
+        return Err("TWEAK_DVR_VALUE_INVALID".into());
     }
     let current = read_dword(DVR_SUBKEY, DVR_NAME)?;
     write_dword(DVR_SUBKEY, DVR_NAME, value)?;
@@ -233,7 +264,7 @@ pub fn set_dvr(value: u32) -> Result<TweakResult, String> {
 /// case hides the row in the UI anyway; the check stays as a race guard.
 pub fn set_storage_sense(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("storagesense value must be 0 or 1".into());
+        return Err("TWEAK_STORAGESENSE_VALUE_INVALID".into());
     }
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     // availability = the KEY existing (a binary answer from the API, immune
@@ -246,21 +277,37 @@ pub fn set_storage_sense(value: u32) -> Result<TweakResult, String> {
         // key truly missing: Storage Sense is not on this build - do not
         // create a policy key a Windows build never had
         super::logging::warn("tweak storagesense refused: policy key missing on this build");
-        "Storage Sense is not available on this system".to_string()
+        "TWEAK_STORAGE_SENSE_UNAVAILABLE".to_string()
     })?;
     let current: Option<u32> = match key.get_value(SS_NAME) {
         Ok(v) => Some(v),
         Err(ref e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(format!("cannot read {SS_SUBKEY}\\{SS_NAME}: {e}")),
+        Err(e) => {
+            return Err(reg_error(
+                "TWEAK_READ_FAILED",
+                &format!("read {SS_SUBKEY}\\{SS_NAME}"),
+                &e,
+            ))
+        }
     };
     // write handle: open with KEY_SET_VALUE (the KEY exists - create_subkey
     // would also work, but this is the precise least privilege for the job)
     let write_key = hkcu
         .open_subkey_with_flags(SS_SUBKEY, winreg::enums::KEY_SET_VALUE)
-        .map_err(|e| format!("cannot open {SS_SUBKEY} for writing: {e}"))?;
-    write_key
-        .set_value(SS_NAME, &value)
-        .map_err(|e| format!("storagesense write failed: {e}"))?;
+        .map_err(|e| {
+            reg_error(
+                "TWEAK_WRITE_FAILED",
+                &format!("open {SS_SUBKEY} for writing"),
+                &e,
+            )
+        })?;
+    write_key.set_value(SS_NAME, &value).map_err(|e| {
+        reg_error(
+            "TWEAK_WRITE_FAILED",
+            &format!("write {SS_SUBKEY}\\{SS_NAME}"),
+            &e,
+        )
+    })?;
     let verified = read_dword(SS_SUBKEY, SS_NAME)? == Some(value);
     super::logging::info(&format!(
         "tweak storagesense set: from={} to={value} verified={verified}",
@@ -282,7 +329,7 @@ pub fn set_storage_sense(value: u32) -> Result<TweakResult, String> {
 /// treat verified=false as "state unknown, re-read", never as success.
 pub fn set_game_mode(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("gamemode value must be 0 or 1".into());
+        return Err("TWEAK_GAMEMODE_VALUE_INVALID".into());
     }
     let current = read_dword(GAMEBAR_SUBKEY, GAMEMODE_ALLOW)?;
     write_dword(GAMEBAR_SUBKEY, GAMEMODE_ALLOW, value)?;
@@ -310,20 +357,20 @@ pub fn set_game_mode(value: u32) -> Result<TweakResult, String> {
 /// blind is worse than refusing loudly.
 pub fn set_gpu_pref(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("gpupref value must be 0 or 1".into());
+        return Err("TWEAK_GPUPREF_VALUE_INVALID".into());
     }
     // same floor as the read side: pre-1803 builds ignore the preference
     // value while our re-read would still "verify" - a manufactured
     // success. The row hides there; a direct call is refused just as loudly.
     if !super::system::gpu_pref_supported(super::system::windows_build_number()) {
         super::logging::warn("tweak gpupref refused: unsupported Windows build");
-        return Err("high-performance GPU preference needs Windows 10 1803 or later".into());
+        return Err("TWEAK_GPUPREF_UNSUPPORTED".into());
     }
     let on = value == 1;
     let paths = super::system::gameloop_exe_paths();
     if paths.is_empty() {
         super::logging::warn("tweak gpupref refused: no GameLoop executables resolved");
-        return Err("GameLoop executables not found".into());
+        return Err("GAMELOOP_EXE_NOT_FOUND".into());
     }
     for p in &paths {
         let name = p.to_string_lossy().to_string();
@@ -365,13 +412,13 @@ pub fn set_gpu_pref(value: u32) -> Result<TweakResult, String> {
 /// emptied value is deleted rather than left as a bare "~".
 pub fn set_fso(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("fso value must be 0 or 1".into());
+        return Err("TWEAK_FSO_VALUE_INVALID".into());
     }
     let on = value == 1;
     let paths = super::system::gameloop_exe_paths();
     if paths.is_empty() {
         super::logging::warn("tweak fso refused: no GameLoop executables resolved");
-        return Err("GameLoop executables not found".into());
+        return Err("GAMELOOP_EXE_NOT_FOUND".into());
     }
     for p in &paths {
         let name = p.to_string_lossy().to_string();
@@ -410,7 +457,7 @@ pub fn set_fso(value: u32) -> Result<TweakResult, String> {
 /// result reports verified=false for the caller to re-read.
 pub fn set_mouse_accel(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("mouse value must be 0 or 1".into());
+        return Err("TWEAK_MOUSE_VALUE_INVALID".into());
     }
     let on = value == 1;
     // a read error reads as missing (OS default), like the verify re-read
@@ -446,11 +493,11 @@ pub fn set_mouse_accel(value: u32) -> Result<TweakResult, String> {
 /// compromised/buggy frontend calling the command directly).
 pub fn set_windowed_opt(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("windowedopt value must be 0 or 1".into());
+        return Err("TWEAK_WINDOWEDOPT_VALUE_INVALID".into());
     }
     if !super::system::windowed_opt_supported(super::system::windows_build_number()) {
         super::logging::warn("tweak windowedopt refused: unsupported Windows build");
-        return Err("windowed game optimizations need Windows 11 or later".into());
+        return Err("TWEAK_WINDOWEDOPT_UNSUPPORTED".into());
     }
     let on = value == 1;
     let raw = read_string(GPU_PREF_SUBKEY, WGC_SETTINGS_NAME)
@@ -509,15 +556,24 @@ fn hklm_dword(subkey: &str, name: &str) -> Option<u32> {
 /// a reboot - the UI names that wait instead of claiming success).
 fn set_memory_integrity(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("memoryintegrity value must be 0 or 1".into());
+        return Err("TWEAK_MEMORYINTEGRITY_VALUE_INVALID".into());
     }
     let previous = hvci_config();
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    let (key, _) = hklm
-        .create_subkey(HVCI_SUBKEY)
-        .map_err(|e| format!("cannot open {HVCI_SUBKEY}: {e}"))?;
-    key.set_value(HVCI_ENABLED, &value)
-        .map_err(|e| format!("cannot write {HVCI_SUBKEY}\\{HVCI_ENABLED}: {e}"))?;
+    let (key, _) = hklm.create_subkey(HVCI_SUBKEY).map_err(|e| {
+        reg_error(
+            "TWEAK_WRITE_FAILED",
+            &format!("open/create {HVCI_SUBKEY}"),
+            &e,
+        )
+    })?;
+    key.set_value(HVCI_ENABLED, &value).map_err(|e| {
+        reg_error(
+            "TWEAK_WRITE_FAILED",
+            &format!("write {HVCI_SUBKEY}\\{HVCI_ENABLED}"),
+            &e,
+        )
+    })?;
     let verified = key
         .get_value::<u32, _>(HVCI_ENABLED)
         .map(|v| v == value)
@@ -538,7 +594,7 @@ fn set_memory_integrity(value: u32) -> Result<TweakResult, String> {
 /// verbatim for the UI's silent rollback, like the power plan.
 fn set_tweak_elevated_memory_integrity(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("memoryintegrity value must be 0 or 1".into());
+        return Err("TWEAK_MEMORYINTEGRITY_VALUE_INVALID".into());
     }
     let previous = hvci_config();
     let code = super::elevate::elevate_self(MEMORY_INTEGRITY_ID, value)?;
@@ -574,19 +630,19 @@ pub fn set_tweak(id: &str, value: u32) -> Result<TweakResult, String> {
 /// admin-owned file future unprivileged writes cannot touch). The child
 /// touches power schemes only, never settings.
 fn set_tweak_elevated(id: &str, value: u32) -> Result<TweakResult, String> {
-    if value > 1 {
-        return Err(format!("{id} value must be 0 or 1"));
-    }
     if id == POWERPLAN_ID {
         return set_tweak_elevated_powerplan(value);
     }
     if id == MEMORY_INTEGRITY_ID {
         return set_tweak_elevated_memory_integrity(value);
     }
-    Err(format!("no elevated setter for {id}"))
+    Err("TWEAK_ELEVATED_UNSUPPORTED".into())
 }
 
 fn set_tweak_elevated_powerplan(value: u32) -> Result<TweakResult, String> {
+    if value > 1 {
+        return Err("TWEAK_POWERPLAN_VALUE_INVALID".into());
+    }
     let on = value == 1;
     let active = super::system::power_active_guid();
     let previous = if active.is_empty() {
@@ -660,15 +716,25 @@ fn powercfg(args: &[&str]) -> Result<String, String> {
         .stderr(std::process::Stdio::null())
         .creation_flags(0x0800_0000)
         .output()
-        .map_err(|e| format!("powercfg spawn failed: {e}"))?;
+        .map_err(|e| {
+            reg_error(
+                "TWEAK_POWERCFG_FAILED",
+                &format!("spawn powercfg {}", args.join(" ")),
+                &e,
+            )
+        })?;
     if !out.status.success() {
-        return Err(format!(
+        super::logging::warn(&format!(
             "powercfg {} exited {}",
             args.join(" "),
             out.status.code().unwrap_or(-1)
         ));
+        return Err("TWEAK_POWERCFG_FAILED".into());
     }
-    String::from_utf8(out.stdout).map_err(|_| "powercfg output not UTF-8".into())
+    String::from_utf8(out.stdout).map_err(|_| {
+        super::logging::warn("powercfg output was not UTF-8");
+        "TWEAK_POWERCFG_FAILED".to_string()
+    })
 }
 
 /// Where OFF returns to: the stored previous plan when it is a real,
@@ -716,7 +782,7 @@ fn power_enable_target(list: &[(String, String)]) -> PowerEnableTarget {
 /// like every other setter here.
 pub fn set_power_plan(value: u32) -> Result<TweakResult, String> {
     if value > 1 {
-        return Err("powerplan value must be 0 or 1".into());
+        return Err("TWEAK_POWERPLAN_VALUE_INVALID".into());
     }
     let on = value == 1;
     let target = if on {
@@ -733,7 +799,8 @@ pub fn set_power_plan(value: u32) -> Result<TweakResult, String> {
                 ])?;
                 let guid = super::system::extract_power_guid(&created);
                 if guid.is_empty() {
-                    return Err("could not read the created plan".into());
+                    super::logging::warn("powerplan created: could not read the new plan's GUID");
+                    return Err("TWEAK_POWERPLAN_CREATE_FAILED".into());
                 }
                 super::logging::info(&format!("powerplan created: {guid}"));
                 guid
@@ -1184,7 +1251,7 @@ pub fn set_tweak_direct(id: &str, value: u32) -> Result<TweakResult, String> {
         WGC_ID => set_windowed_opt(value),
         POWERPLAN_ID => set_power_plan(value),
         MEMORY_INTEGRITY_ID => set_memory_integrity(value),
-        _ => Err("unknown tweak".into()),
+        _ => Err("TWEAK_UNKNOWN".into()),
     }
 }
 
@@ -1253,15 +1320,15 @@ mod tests {
         // bad-value test above could not see it (both paths are Err).
         // No registry access happens: validation fires first, like above.
         for (id, want) in [
-            ("dvr", "dvr value must be 0 or 1"),
-            ("storagesense", "storagesense value must be 0 or 1"),
-            ("gamemode", "gamemode value must be 0 or 1"),
-            ("gpupref", "gpupref value must be 0 or 1"),
-            ("fso", "fso value must be 0 or 1"),
-            ("mouse", "mouse value must be 0 or 1"),
-            ("windowedopt", "windowedopt value must be 0 or 1"),
-            ("powerplan", "powerplan value must be 0 or 1"),
-            ("memoryintegrity", "memoryintegrity value must be 0 or 1"),
+            ("dvr", "TWEAK_DVR_VALUE_INVALID"),
+            ("storagesense", "TWEAK_STORAGESENSE_VALUE_INVALID"),
+            ("gamemode", "TWEAK_GAMEMODE_VALUE_INVALID"),
+            ("gpupref", "TWEAK_GPUPREF_VALUE_INVALID"),
+            ("fso", "TWEAK_FSO_VALUE_INVALID"),
+            ("mouse", "TWEAK_MOUSE_VALUE_INVALID"),
+            ("windowedopt", "TWEAK_WINDOWEDOPT_VALUE_INVALID"),
+            ("powerplan", "TWEAK_POWERPLAN_VALUE_INVALID"),
+            ("memoryintegrity", "TWEAK_MEMORYINTEGRITY_VALUE_INVALID"),
         ] {
             assert_eq!(
                 set_tweak(id, 2).unwrap_err(),

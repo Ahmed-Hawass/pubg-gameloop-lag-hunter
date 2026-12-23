@@ -53,6 +53,9 @@ export function useTweaks(failNotice: (notice: Notice | null) => void) {
   /** true once a fresh read has landed (sections render real data
       instead of a dead shell); a failed read carries an honest body */
   const [ready, setReady] = useState(false);
+  /** a read has landed at least once: a later background refresh failure
+      keeps the last known rows instead of wiping them */
+  const hasDataRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   /** every toggle in one table: how to read the switch from the live
@@ -144,7 +147,9 @@ export function useTweaks(failNotice: (notice: Notice | null) => void) {
       setPowerState(s.power_high_perf);
       setHvciState(s.memory_integrity);
       setMouseOn(s.mouse_accel_off);
+      hasDataRef.current = true;
       setLoadError(null);
+      setReady(true);
       // one-time client-update notice (the engine persists on this very
       // read, so the sibling section's read stays quiet - one dialog max)
       if (s.emulator_updated) {
@@ -157,10 +162,10 @@ export function useTweaks(failNotice: (notice: Notice | null) => void) {
       // same staleness rule for the error surface: a failed pre-flip read
       // must not raise an error page over a flip that already settled
       if (gen !== genRef.current) return;
+      // once real rows landed, a failed background refresh keeps them
+      if (hasDataRef.current) return;
       const raw = typeof e === "string" ? e : String(e);
       setLoadError(t.dialog.unknownErrorBody(raw));
-    } finally {
-      if (gen === genRef.current) setReady(true);
     }
   };
 

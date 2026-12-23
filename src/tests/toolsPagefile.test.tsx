@@ -5,7 +5,7 @@
 // before the write, which ends in a one-time reboot offer.
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
@@ -260,5 +260,78 @@ describe("ToolsView page file editor", () => {
     await waitFor(() => {
       expect(card2.querySelector(".tool-badge.warn")).toBeTruthy();
     });
+  });
+
+  it("a failed background refresh keeps the user's unsaved edits", async () => {
+    const user = userEvent.setup();
+    apiMock.pagefileSettings.mockResolvedValue(pagefileSettings());
+    await openPagefile(user);
+    await screen.findByText(en.tweakPfAutoLabel);
+    const callsAtLoad = apiMock.pagefileSettings.mock.calls.length;
+    await user.click(screen.getByText(en.tweakPfModeCustom));
+    const min = screen.getByLabelText(en.tweakPfMinLabel);
+    await user.clear(min);
+    await user.type(min, "2048");
+    expect(min).toHaveValue("2048");
+    // a window focus triggers a background re-read; its failure must keep
+    // the working copies instead of replacing them with an error panel
+    apiMock.pagefileSettings.mockRejectedValueOnce("PF_REFRESH_BROKEN");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => {
+      expect(apiMock.pagefileSettings).toHaveBeenCalledTimes(callsAtLoad + 1);
+    });
+    await act(async () => {});
+    expect(screen.getByLabelText(en.tweakPfMinLabel)).toHaveValue("2048");
+    expect(screen.getByText(en.tweakPfModeCustom)).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
+    expect(screen.queryByText(en.dialog.unknownErrorBody("PF_REFRESH_BROKEN"))).toBeNull();
+  });
+
+  it("a same-tick double click on Apply validates once and writes once", async () => {
+    const user = userEvent.setup();
+    apiMock.pagefileSettings.mockResolvedValue(pagefileSettings());
+    let resolveValidate!: (v: string | null) => void;
+    apiMock.validatePagefileSettings.mockReturnValue(
+      new Promise<string | null>((r) => {
+        resolveValidate = r;
+      }),
+    );
+    let resolveApply!: (v: unknown) => void;
+    apiMock.applyPagefileSettings.mockReturnValue(
+      new Promise<unknown>((r) => {
+        resolveApply = r;
+      }),
+    );
+    await openPagefile(user);
+    await screen.findByText(en.tweakPfAutoLabel);
+    await user.click(screen.getByText(en.tweakPfModeCustom));
+    const min = screen.getByLabelText(en.tweakPfMinLabel);
+    await user.clear(min);
+    await user.type(min, "2048");
+    const apply = screen.getByRole("button", { name: en.tweakPfApply });
+    expect(apply).toBeEnabled();
+    // two native clicks inside one act: React has not re-rendered yet, so
+    // only the synchronous write gate can refuse the second validation
+    act(() => {
+      apply.click();
+      apply.click();
+    });
+    expect(apiMock.validatePagefileSettings).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(apply).toBeDisabled();
+    });
+    await act(async () => {
+      resolveValidate(null);
+    });
+    await waitFor(() => {
+      expect(apiMock.applyPagefileSettings).toHaveBeenCalledOnce();
+    });
+    await act(async () => {
+      resolveApply({ id: "pagefile-settings", previous: null, value: 1, verified: true });
+    });
+    await screen.findByText(en.rebootTitle);
+    expect(apiMock.applyPagefileSettings).toHaveBeenCalledOnce();
   });
 });

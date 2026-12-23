@@ -5,12 +5,12 @@
 // first-run advice.
 
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
 import App from "../App";
-import type { StatusPayload, UiState } from "../bridge";
+import type { StatusPayload, UiState, UpdateInfo } from "../bridge";
 import { settings, systemInfo } from "./fixtures";
 import { INTRO_CARDS_EVENT } from "../useIntroCard";
 
@@ -117,8 +117,10 @@ function boot(options: {
   onboarding?: boolean;
   dismissedCards?: string[];
   installCheck?: Promise<"installed" | "not_installed" | "unknown">;
+  update?: UpdateInfo;
+  announceAsk?: Promise<boolean>;
 }) {
-  const { advice = "done", onboarding = true, dismissedCards = [], installCheck } = options;
+  const { advice = "done", onboarding = true, dismissedCards = [], installCheck, update, announceAsk } = options;
   apiMock.getState.mockResolvedValue({ status: "idle", ui: null });
   apiMock.gameLoopInstallationStatus.mockClear();
   if (installCheck) apiMock.gameLoopInstallationStatus.mockReturnValue(installCheck);
@@ -134,7 +136,10 @@ function boot(options: {
   apiMock.psAvailable.mockResolvedValue(true);
   apiMock.getVersion.mockResolvedValue("1.6.0");
   apiMock.watchGameloop.mockResolvedValue(undefined);
-  apiMock.checkUpdate.mockResolvedValue(null);
+  apiMock.checkUpdate.mockResolvedValue(update ?? null);
+  if (announceAsk) apiMock.updateAlreadyAnnounced.mockReturnValue(announceAsk);
+  else apiMock.updateAlreadyAnnounced.mockResolvedValue(false);
+  apiMock.announceUpdate.mockResolvedValue(undefined);
   apiMock.systemInfo.mockResolvedValue(systemInfo());
   apiMock.topProcesses.mockResolvedValue({ processes: [] });
   apiMock.systemChecks.mockResolvedValue({
@@ -258,5 +263,164 @@ describe("App one-shot advice", () => {
       expect(apiMock.finishOnboarding).toHaveBeenCalledOnce();
     });
     await screen.findByText(en.dialog.firstRunAdvice);
+  });
+
+  it("a stale dismissal rollback never resurrects the card or raises an error", async () => {
+    const user = userEvent.setup();
+    boot({ installCheck: Promise.resolve("not_installed") });
+    let rejectFirst!: (e: unknown) => void;
+    let resolveSecond!: () => void;
+    apiMock.dismissIntroCard
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          rejectFirst = reject;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveSecond = resolve;
+        }),
+      );
+    await screen.findByText(en.introGameLoopMissingTitle);
+    const warning = document.querySelector(".game-loop-warning")!;
+    await user.click(within(warning as HTMLElement).getByRole("button", { name: en.dialog.dismiss }));
+    await waitFor(() => {
+      expect(screen.queryByText(en.introGameLoopMissingTitle)).toBeNull();
+    });
+    // a reset re-shows the card while the first dismissal is still pending
+    act(() => {
+      window.dispatchEvent(new Event(INTRO_CARDS_EVENT));
+    });
+    await screen.findByText(en.introGameLoopMissingTitle);
+    const warning2 = document.querySelector(".game-loop-warning")!;
+    await user.click(within(warning2 as HTMLElement).getByRole("button", { name: en.dialog.dismiss }));
+    await act(async () => {
+      resolveSecond();
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(en.introGameLoopMissingTitle)).toBeNull();
+    });
+    // the older request now fails: it must not undo the newer dismissal
+    await act(async () => {
+      rejectFirst("DISMISS_STALE");
+    });
+    expect(screen.queryByText(en.introGameLoopMissingTitle)).toBeNull();
+    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
+  });
+
+  it("the update modal is announced once per version, even after a manual re-check", async () => {
+    const user = userEvent.setup();
+    const info: UpdateInfo = {
+      version: "9.9.9",
+      notes_en: ["faster"],
+      notes_ar: ["faster"],
+      notes_url: "https://example.test/changelog",
+      asset_url: "https://example.test/app.exe",
+      asset_name: "app-9.9.9.exe",
+      sums_url: "https://example.test/sums",
+    };
+    boot({ update: info });
+    await screen.findByText(en.updateAvailableTitle);
+    await waitFor(() => {
+      expect(apiMock.announceUpdate).toHaveBeenCalledWith("9.9.9");
+    });
+    expect(apiMock.updateAlreadyAnnounced).toHaveBeenCalledWith("9.9.9");
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByText(en.updateAvailableTitle)).toBeNull();
+    });
+    // a manual About check returns a fresh object with the same version
+    apiMock.checkUpdate.mockImplementation(() => Promise.resolve({ ...info }));
+    await user.click(screen.getByRole("button", { name: new RegExp(en.about) }));
+    await user.click(screen.getByRole("button", { name: en.aboutCheckUpdate }));
+    await waitFor(() => {
+      expect(apiMock.checkUpdate).toHaveBeenCalledTimes(2);
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiMock.updateAlreadyAnnounced).toHaveBeenCalledOnce();
+    expect(apiMock.announceUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("a manual check while the announcement ask is in flight does not ask twice", async () => {
+    const user = userEvent.setup();
+    const info: UpdateInfo = {
+      version: "9.9.9",
+      notes_en: ["faster"],
+      notes_ar: ["faster"],
+      notes_url: "https://example.test/changelog",
+      asset_url: "https://example.test/app.exe",
+      asset_name: "app-9.9.9.exe",
+      sums_url: "https://example.test/sums",
+    };
+    let resolveAsk!: (announced: boolean) => void;
+    const ask = new Promise<boolean>((r) => {
+      resolveAsk = r;
+    });
+    boot({ update: info, announceAsk: ask });
+    await waitFor(() => {
+      expect(apiMock.updateAlreadyAnnounced).toHaveBeenCalledOnce();
+    });
+    apiMock.checkUpdate.mockImplementation(() => Promise.resolve({ ...info }));
+    await user.click(screen.getByRole("button", { name: new RegExp(en.about) }));
+    await user.click(screen.getByRole("button", { name: en.aboutCheckUpdate }));
+    await waitFor(() => {
+      expect(apiMock.checkUpdate).toHaveBeenCalledTimes(2);
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiMock.updateAlreadyAnnounced).toHaveBeenCalledOnce();
+    await act(async () => {
+      resolveAsk(false);
+    });
+    await screen.findByText(en.updateAvailableTitle);
+    expect(apiMock.announceUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("an older in-flight announcement answer never opens the previous version", async () => {
+    const user = userEvent.setup();
+    const infoA: UpdateInfo = {
+      version: "9.9.9",
+      notes_en: ["faster"],
+      notes_ar: ["faster"],
+      notes_url: "https://example.test/changelog",
+      asset_url: "https://example.test/app.exe",
+      asset_name: "app-9.9.9.exe",
+      sums_url: "https://example.test/sums",
+    };
+    const infoB: UpdateInfo = { ...infoA, version: "9.9.10", asset_name: "app-9.9.10.exe" };
+    let resolveA!: (announced: boolean) => void;
+    let resolveB!: (announced: boolean) => void;
+    const askA = new Promise<boolean>((r) => {
+      resolveA = r;
+    });
+    const askB = new Promise<boolean>((r) => {
+      resolveB = r;
+    });
+    boot({ update: infoA, announceAsk: askA });
+    await waitFor(() => {
+      expect(apiMock.updateAlreadyAnnounced).toHaveBeenCalledWith("9.9.9");
+    });
+    // a manual check finds a newer release while the first ask is pending
+    apiMock.updateAlreadyAnnounced.mockReturnValueOnce(askB);
+    apiMock.checkUpdate.mockResolvedValueOnce(infoB);
+    await user.click(screen.getByRole("button", { name: new RegExp(en.about) }));
+    await user.click(screen.getByRole("button", { name: en.aboutCheckUpdate }));
+    await waitFor(() => {
+      expect(apiMock.updateAlreadyAnnounced).toHaveBeenCalledWith("9.9.10");
+    });
+    // the old version's answer arrives first: it must not announce A
+    await act(async () => {
+      resolveA(false);
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apiMock.announceUpdate).not.toHaveBeenCalled();
+    // the modal on screen still belongs to the newer manual result
+    expect(screen.getByText("v9.9.10")).toBeTruthy();
+    // the current version's answer then opens/keeps B and announces B once
+    await act(async () => {
+      resolveB(false);
+    });
+    await screen.findByText("v9.9.10");
+    expect(apiMock.announceUpdate).toHaveBeenCalledWith("9.9.10");
+    expect(apiMock.announceUpdate).toHaveBeenCalledOnce();
   });
 });

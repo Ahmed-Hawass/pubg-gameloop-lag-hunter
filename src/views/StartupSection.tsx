@@ -28,6 +28,9 @@ export function StartupSection(props: {
   const [entries, setEntries] = useState<StartupEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flippingId, setFlippingId] = useState<string | null>(null);
+  /** synchronous flip gate: state lags a tick, a same-tick double press
+      must never launch two overlay writes */
+  const flippingIdRef = useRef<string | null>(null);
   /** enable confirm target (null = no confirm): turning on names the
       program and its cost first (the additive direction: slower
       startup), while turning off stays direct. confirmAdmin rides
@@ -111,7 +114,8 @@ export function StartupSection(props: {
   };
 
   const flip = async (entry: StartupEntry, next: boolean, admin: boolean) => {
-    if (flippingId !== null) return; // one flip at a time, like one kill
+    if (flippingIdRef.current !== null) return; // one flip at a time, like one kill
+    flippingIdRef.current = entry.id;
     setFlippingId(entry.id);
     try {
       // the backend returns the re-read list: paint the verified truth,
@@ -126,6 +130,7 @@ export function StartupSection(props: {
     } catch (e) {
       failNotice(e);
     } finally {
+      flippingIdRef.current = null;
       setFlippingId(null);
     }
   };

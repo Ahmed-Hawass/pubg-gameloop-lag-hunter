@@ -155,6 +155,29 @@ export const ar: Locale = {
     STARTUP_UNKNOWN_ID: "هذا العنصر لم يعد مدرجًا. أُعيدت قراءة القائمة.",
     STARTUP_LOCKED: "هذا العنصر مقفل من ويندوز ولا يمكن تغييره من هنا.",
     STARTUP_WRITE_FAILED: "تعذّر التحقق من التغيير، فلم يُطبَّق.",
+    TWEAK_DVR_VALUE_INVALID: "هذه القيمة غير صالحة للتسجيل في الخلفية.",
+    TWEAK_STORAGESENSE_VALUE_INVALID: "هذه القيمة غير صالحة للتنظيف التلقائي.",
+    TWEAK_GAMEMODE_VALUE_INVALID: "هذه القيمة غير صالحة لوضع اللعبة.",
+    TWEAK_GPUPREF_VALUE_INVALID: "هذه القيمة غير صالحة لتفضيل كرت الشاشة.",
+    TWEAK_FSO_VALUE_INVALID: "هذه القيمة غير صالحة لتحسينات ملء الشاشة.",
+    TWEAK_MOUSE_VALUE_INVALID: "هذه القيمة غير صالحة لتسريع الماوس.",
+    TWEAK_WINDOWEDOPT_VALUE_INVALID: "هذه القيمة غير صالحة لتحسينات الألعاب في وضع النافذة.",
+    TWEAK_POWERPLAN_VALUE_INVALID: "هذه القيمة غير صالحة لخطة الطاقة.",
+    TWEAK_MEMORYINTEGRITY_VALUE_INVALID: "هذه القيمة غير صالحة لسلامة الذاكرة.",
+    TWEAK_UNKNOWN: "هذا الخيار غير معروف.",
+    TWEAK_ELEVATED_UNSUPPORTED: "لا يمكن تغيير هذا الخيار بصلاحيات المسؤول.",
+    TWEAK_READ_FAILED: "تعذّرت قراءة هذا الإعداد من ويندوز. أعد المحاولة.",
+    TWEAK_WRITE_FAILED: "لم يقبل ويندوز هذا التغيير. أعد المحاولة.",
+    TWEAK_STORAGE_SENSE_UNAVAILABLE: "التنظيف التلقائي غير متاح في إصدار ويندوز هذا.",
+    TWEAK_GPUPREF_UNSUPPORTED:
+      "يتطلب تفضيل كرت الشاشة عالي الأداء ويندوز 10 الإصدار 1803 أو أحدث.",
+    GAMELOOP_EXE_NOT_FOUND:
+      "تعذّر العثور على ملفات GameLoop التنفيذية. افتح GameLoop مرة واحدة ثم أعد المحاولة.",
+    TWEAK_WINDOWEDOPT_UNSUPPORTED:
+      "تتطلب تحسينات الألعاب في وضع النافذة ويندوز 11 أو أحدث.",
+    TWEAK_POWERCFG_FAILED: "تعذّر على ويندوز تغيير خطة الطاقة. أعد المحاولة.",
+    TWEAK_POWERPLAN_CREATE_FAILED:
+      "تعذّر على ويندوز إنشاء خطة الأداء العالي. أعد المحاولة.",
   } as Record<string, string>,
 
   // ---- report highlights (composed in the UI from event kinds) ----

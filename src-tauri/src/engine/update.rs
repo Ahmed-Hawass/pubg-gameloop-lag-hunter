@@ -191,6 +191,14 @@ static RESOLVED: Mutex<Option<UpdateInfo>> = Mutex::new(None);
 /// says WHICH version it wants, the engine says WHERE the file comes from.
 /// A buggy or compromised UI can therefore never point the download at its
 /// own asset with its own checksum file beside it.
+/// A download may resolve ONLY a version newer than the running app, or
+/// the exact release the engine already resolved from GitHub's "latest"
+/// endpoint. An arbitrary older tag must never be fetched and verified
+/// just because a caller asked for it.
+fn may_resolve_release(version: &str, local: &str, cached_match: bool) -> bool {
+    cached_match || super::version::is_newer(version, local)
+}
+
 pub fn resolve_release(version: &str) -> Result<UpdateInfo, String> {
     let _t = logging::timed("update: resolve release");
     let clean = clean_version(version).ok_or("update version is not valid")?;
@@ -200,6 +208,9 @@ pub fn resolve_release(version: &str) -> Result<UpdateInfo, String> {
         .unwrap_or_else(|p| p.into_inner())
         .clone()
         .filter(|i| i.version == clean);
+    if !may_resolve_release(&clean, super::VERSION, cached.is_some()) {
+        return Err("update version is not offered for this build".into());
+    }
     if let Some(info) = cached {
         logging::info(&format!(
             "update release resolved from the engine cache: {clean}"
@@ -1076,6 +1087,19 @@ mod tests {
             "a different version must be resolved from GitHub, not the cache"
         );
         *RESOLVED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    #[test]
+    fn older_or_current_releases_are_never_resolved() {
+        // only a strictly newer release may be fetched; a cached exact
+        // match from the latest check is the one exception
+        assert!(!may_resolve_release("1.0.0", "2.0.0", false));
+        assert!(!may_resolve_release("2.0.0", "2.0.0", false));
+        assert!(may_resolve_release("1.0.0", "2.0.0", true));
+        assert!(may_resolve_release("2.0.1", "2.0.0", false));
+        // and the public entry refuses before any network call
+        assert!(resolve_release("0.0.1").is_err());
+        assert!(resolve_release(crate::engine::VERSION).is_err());
     }
 
     /// The engine builds the release's own URLs: a caller cannot hand it a

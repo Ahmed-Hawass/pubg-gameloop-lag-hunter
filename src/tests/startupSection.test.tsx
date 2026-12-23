@@ -225,4 +225,19 @@ describe("StartupSection", () => {
     open();
     await screen.findByText(en.startupEmpty);
   });
+
+  it("a same-tick double press flips the row once", async () => {
+    apiMock.startupEntries.mockResolvedValue([entry({ enabled: true })]);
+    apiMock.setStartupEnabled.mockReturnValue(new Promise(() => {}));
+    open();
+    await screen.findByText("Discord");
+    const btn = screen.getByRole("button", { name: `${en.startupDisable} Discord` });
+    // two native clicks inside one act: React has not re-rendered yet, so
+    // only the synchronous flip gate can refuse the second overlay write
+    act(() => {
+      btn.click();
+      btn.click();
+    });
+    expect(apiMock.setStartupEnabled).toHaveBeenCalledOnce();
+  });
 });

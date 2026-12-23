@@ -4,7 +4,7 @@
 // names in-flight work instead of silently dropping it.
 
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
@@ -31,6 +31,7 @@ const apiMock = vi.hoisted(() => ({
   setAutoStop: vi.fn(),
   setSidebarCollapsed: vi.fn(),
   setTheme: vi.fn(),
+  setShowUnsupported: vi.fn(),
   clockHour12: vi.fn(),
   dismissIntroCard: vi.fn(),
   setUiZoom: vi.fn(),
@@ -131,8 +132,9 @@ async function settleTrayRefs(): Promise<void> {
   await act(async () => {});
 }
 
-function boot(state: StatusPayload) {
-  apiMock.getState.mockResolvedValue(state);
+function boot(state: StatusPayload, snapshot?: Promise<StatusPayload>) {
+  if (snapshot) apiMock.getState.mockReturnValue(snapshot);
+  else apiMock.getState.mockResolvedValue(state);
   apiMock.getSettings.mockResolvedValue(settings());
   apiMock.psAvailable.mockResolvedValue(true);
   apiMock.getVersion.mockResolvedValue("1.6.0");
@@ -390,5 +392,166 @@ describe("App pushed dialogs", () => {
     await waitFor(() => {
       expect(apiMock.setUiZoom).toHaveBeenCalledWith(100);
     });
+  });
+
+  it("a stale getState snapshot never overwrites a live push", async () => {
+    let resolveSnap!: (s: StatusPayload) => void;
+    const snap = new Promise<StatusPayload>((r) => {
+      resolveSnap = r;
+    });
+    boot({ status: "idle", ui: null }, snap);
+    await screen.findByText(en.scanIdleStart);
+    act(() => {
+      enginePush({
+        payload: {
+          status: "running",
+          ui: { ...idleUi, session: "s-1", samples_count: 1 },
+        },
+      });
+    });
+    await screen.findByText(en.scanStop);
+    await act(async () => {
+      resolveSnap({ status: "idle", ui: null });
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByText(en.scanStop)).toBeTruthy();
+    expect(screen.queryByText(en.scanIdleStart)).toBeNull();
+  });
+
+  it("a same-tick double press on Start opens one session", async () => {
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    let resolveStart!: (s: StatusPayload) => void;
+    apiMock.sessionStart.mockReturnValue(
+      new Promise<StatusPayload>((r) => {
+        resolveStart = r;
+      }),
+    );
+    const startBtn = screen.getByText(en.scanIdleStart).closest("button")!;
+    // two native clicks inside one act: React has not re-rendered yet, so
+    // only the synchronous busy gate can refuse the second start
+    act(() => {
+      startBtn.click();
+      startBtn.click();
+    });
+    expect(apiMock.sessionStart).toHaveBeenCalledOnce();
+    await act(async () => {
+      resolveStart({
+        status: "running",
+        ui: { ...idleUi, session: "s-1", samples_count: 0 },
+      });
+    });
+    await screen.findByText(en.scanStop);
+  });
+
+  it("an older failed sidebar toggle never undoes the newer choice", async () => {
+    const user = userEvent.setup();
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    let rejectFirst!: (e: unknown) => void;
+    let resolveSecond!: () => void;
+    apiMock.setSidebarCollapsed
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          rejectFirst = reject;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveSecond = resolve;
+        }),
+      );
+    await user.click(screen.getByRole("button", { name: en.collapseMenu }));
+    await user.click(await screen.findByRole("button", { name: en.expandMenu }));
+    await act(async () => {
+      resolveSecond();
+    });
+    await screen.findByRole("button", { name: en.collapseMenu });
+    await act(async () => {
+      rejectFirst("SIDEBAR_NOT_SAVED");
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByRole("button", { name: en.collapseMenu })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
+  });
+
+  it("an older failed theme write never undoes the newer choice", async () => {
+    const user = userEvent.setup();
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    await user.click(screen.getByRole("button", { name: en.settings }));
+    const group = await screen.findByRole("radiogroup", { name: en.theme });
+    let rejectFirst!: (e: unknown) => void;
+    let resolveSecond!: () => void;
+    apiMock.setTheme
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          rejectFirst = reject;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveSecond = resolve;
+        }),
+      );
+    await user.click(within(group).getByRole("radio", { name: en.themeLight }));
+    await user.click(within(group).getByRole("radio", { name: en.themeAuto }));
+    await act(async () => {
+      resolveSecond();
+    });
+    await act(async () => {
+      rejectFirst("THEME_NOT_SAVED");
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(within(group).getByRole("radio", { name: en.themeAuto })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(
+      within(group).getByRole("radio", { name: en.themeLight }),
+    ).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
+  });
+
+  it("an older failed duration write never undoes the newer choice", async () => {
+    const user = userEvent.setup();
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    let rejectFirst!: (e: unknown) => void;
+    let resolveLast!: () => void;
+    apiMock.setAutoStop
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          rejectFirst = reject;
+        }),
+      )
+      .mockReturnValueOnce(new Promise<void>(() => {}))
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveLast = resolve;
+        }),
+      );
+    await user.click(screen.getByRole("radio", { name: en.min10 }));
+    await user.click(screen.getByRole("radio", { name: en.min30 }));
+    await user.click(screen.getByRole("radio", { name: en.min60 }));
+    await act(async () => {
+      resolveLast();
+    });
+    await act(async () => {
+      rejectFirst("AUTOSTOP_NOT_SAVED");
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByRole("radio", { name: en.min60 })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("radio", { name: en.min10 })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
   });
 });

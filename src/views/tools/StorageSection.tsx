@@ -5,13 +5,14 @@
 // their read through useTweaks; this shell only gates the first paint.
 
 import { useEffect, type ReactNode } from "react";
-import { Recycle, RotateCw, SlidersHorizontal } from "lucide-react";
+import { Recycle, RotateCw } from "lucide-react";
 import { EmptyState } from "../../components/components";
 import { PageIntro, SummaryArchive, VerdictBanner } from "../../components/sections";
 import { useIntervalTick, BACKSTOP_POLL_MS } from "../../useIntervalTick";
 import type { Notice } from "../../errors";
 import { useLang } from "../../i18n";
 import { SwitchRow } from "./SwitchRow";
+import { TweaksErrorState } from "./TweaksErrorState";
 import { useTweaks } from "./useTweaks";
 
 export function StorageSection(props: {
@@ -61,9 +62,8 @@ export function StorageSection(props: {
 
   if (!tweaks.ready) {
     // nothing has landed yet: the loading shell, never a dead page
-    // and never an error for a read still in flight (a failed read
-    // below degrades to an honest error page instead)
-    const failed = tweaks.loadError !== null;
+    // and never an error for a read still in flight (a failed first read
+    // degrades to an honest error page with Retry instead)
     return (
       <div className="check-list">
         <PageIntro
@@ -74,12 +74,19 @@ export function StorageSection(props: {
           cardBody={t.introStorageBody}
           headerTrail={headerTrail}
         />
-        <EmptyState
-          icon={failed ? <SlidersHorizontal size={18} /> : <RotateCw size={18} />}
-          title={failed ? t.dialog.somethingWrong : t.loading}
-          hint={failed ? (tweaks.loadError ?? "") : ""}
-          spin={!failed}
-        />
+        {tweaks.loadError !== null ? (
+          <TweaksErrorState
+            hint={tweaks.loadError}
+            onRetry={() => void tweaks.reloadSwitches()}
+          />
+        ) : (
+          <EmptyState
+            icon={<RotateCw size={18} />}
+            title={t.loading}
+            hint=""
+            spin
+          />
+        )}
       </div>
     );
   }

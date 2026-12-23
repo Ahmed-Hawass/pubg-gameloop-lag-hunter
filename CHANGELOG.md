@@ -27,9 +27,33 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Keyboard focus can no longer leave an open dialog and wander into the page behind it.
 - A dialog taller than the window now scrolls, so its buttons always stay reachable.
 - The restart-now confirm is marked as destructive, like every other action that cannot be undone.
+- An unrelated protected or odd Uninstall registry entry no longer turns a clear GameLoop installation verdict into Unknown, while GameLoop's own entries still mark the check incomplete.
+- A program under a folder whose name merely starts with the Windows folder (such as C:\Windows.old or C:\WindowsApps) is no longer treated as a protected system process, while real Windows processes stay protected.
+- A power plan whose name contains parentheses (such as My Plan (Gaming)) now shows its full name instead of being cut off at the first parenthesis.
+- A hanging PowerShell profile or child process no longer stalls the app startup or system checks for more than a few seconds.
+- A temporary failure to start the performance counter tool no longer locks the app onto its slow fallback for the rest of the run.
+- Stopping a scan no longer makes the window wait behind saving the report and computing the verdict.
+- Opening Startup programs now loads program icons in the background so the rest of the window stays responsive.
+- A Tools details page whose first read of the switches fails now shows a translated error with Retry instead of loading forever, and a failed background refresh keeps the rows already on screen.
+- Registry read and write failures in Tools now explain themselves with translated messages instead of raw English text.
+- A failed background refresh of Virtual Memory settings now keeps the user's unsaved edits instead of replacing the editor with an error.
+- A failed reports list now shows a translated error with Retry, and an older list refresh can no longer overwrite a newer list or bring back a deleted session.
+- A failed action inside an open report (such as opening the report file) now shows its notice dialog on top of the report instead of leaving it hidden behind the report.
+- Double-pressing Start, a duration choice, or End task in the same instant now sends one request instead of two, and the End task confirm stays open until Windows answers.
+- Double-pressing a Startup switch, Apply on Virtual Memory, or Download update in the same instant now sends one request instead of two.
+- Progress and completion that arrive after the update window closed are ignored, and a save dialog that resolves after closing no longer starts a download.
+- Changes to the sidebar, theme, duration, or the unsupported-apps preference now ignore an older failed save, so a late rollback cannot undo a newer choice.
+- A startup state snapshot that arrives after a live scan update can no longer paint over the newer progress.
+- The update prompt is now shown and announced once per version, a late answer from an older update check can no longer reopen or announce that version, and a manual re-check while a check is in flight no longer asks twice.
+- Update notes with repeated lines now render every line cleanly.
+- The cleanup sweep Back button now stays locked while a scan or clean is running, so leaving cannot drop the live progress or start an overlapping operation.
 
 ### Security
 - Update downloads trust the current certificate roots, including the removal of distrusted intermediates.
+- The update engine now refuses to resolve or download a release older than or equal to the running app, except the exact release it already resolved from GitHub's latest release.
+- Cleanup now refuses symbolic links and junctions right before deleting a file, so a link planted in a temp folder cannot redirect deletion outside it.
+- Deleting a saved session or report now refuses session folders that are symbolic links or junctions, and re-checks right before removal, so a link cannot point the delete at another folder.
+- Development and test tooling was refreshed past its published security advisories, including the Vite development-server remote-code-execution flaw; the installed app ships none of those packages, so released builds were never exposed.
 
 ## [2.0.3] - 2026-10-20
 

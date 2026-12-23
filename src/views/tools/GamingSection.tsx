@@ -12,7 +12,6 @@ import {
   Mouse,
   RotateCw,
   ShieldOff,
-  SlidersHorizontal,
   Video,
   Zap,
 } from "lucide-react";
@@ -23,6 +22,7 @@ import type { Notice } from "../../errors";
 import { useLang } from "../../i18n";
 import { SwitchRow } from "./SwitchRow";
 import { isHiddenRowState } from "./summary";
+import { TweaksErrorState } from "./TweaksErrorState";
 import { useTweaks } from "./useTweaks";
 
 export function GamingSection(props: {
@@ -123,11 +123,11 @@ export function GamingSection(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkTarget, tweaks.ready]);
 
-  if (!tweaks.ready || tweaks.loadError) {
+  if (!tweaks.ready) {
     // details wait for a real read: a dead shell must never show, and a
-    // FAILED read surfaces as an honest error instead of an eternal
-    // "Loading..." - the window-focus retry is the rescue
-    const failed = tweaks.loadError !== null;
+    // FAILED first read surfaces as an honest error instead of an eternal
+    // "Loading..." - Retry (or the window-focus retry) is the rescue.
+    // Background refresh failures keep the rows above instead.
     return (
       <div className="check-list">
         <PageIntro
@@ -138,12 +138,19 @@ export function GamingSection(props: {
           cardBody={t.introGamingBody}
           headerTrail={headerTrail}
         />
-        <EmptyState
-          icon={failed ? <SlidersHorizontal size={18} /> : <RotateCw size={18} />}
-          title={failed ? t.dialog.somethingWrong : t.loading}
-          hint={tweaks.loadError ?? ""}
-          spin={!failed}
-        />
+        {tweaks.loadError !== null ? (
+          <TweaksErrorState
+            hint={tweaks.loadError}
+            onRetry={() => void tweaks.reloadSwitches()}
+          />
+        ) : (
+          <EmptyState
+            icon={<RotateCw size={18} />}
+            title={t.loading}
+            hint=""
+            spin
+          />
+        )}
       </div>
     );
   }

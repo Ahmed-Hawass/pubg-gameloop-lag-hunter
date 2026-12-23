@@ -99,6 +99,10 @@ export function PagefileEditor(props: {
       onPfSettled(false);
     } catch (e) {
       if (gen !== genRef.current) return;
+      // once the user has unsaved edits, a failed background refresh must
+      // keep those edits and the working copies on screen (never wipe
+      // them to an error page and lose their typing)
+      if (dirtyRef.current) return;
       // the editor reads nothing guessed: an inline honest error, the
       // rest of the page keeps working (the window-focus retry rescues)
       const raw = typeof e === "string" ? e : String(e);
@@ -192,14 +196,24 @@ export function PagefileEditor(props: {
     );
   })();
 
-  /** the editor write: one elevated request, verified live truth settles
-      it. A verified result IS the fresh truth, so the reload below only
-      refreshes the working copies (dirty cleared first). */
-  const runPfApply = async () => {
-    if (writeBusyRef.current || !pfSettings) return;
-    genRef.current += 1;
+  const acquireWrite = () => {
     writeBusyRef.current = true;
     setWriteBusy(true);
+  };
+  const releaseWrite = () => {
+    writeBusyRef.current = false;
+    setWriteBusy(false);
+  };
+
+  /** the editor write: one elevated request, verified live truth settles
+      it. A verified result IS the fresh truth, so the reload below only
+      refreshes the working copies (dirty cleared first). Callers already
+      hold the write gate. */
+  const performPfApply = async () => {
+    if (!pfSettings) {
+      releaseWrite();
+      return;
+    }
     try {
       const res = await api.applyPagefileSettings(pfAutomatic, pfDrive, pfMode, minInput, maxInput);
       if (!res.verified) {
@@ -217,35 +231,50 @@ export function PagefileEditor(props: {
       if (raw === "cancelled") return;
       failNotice({ title: t.dialog.somethingWrong, body: pfErrorBody(raw) });
     } finally {
-      writeBusyRef.current = false;
-      setWriteBusy(false);
+      releaseWrite();
     }
+  };
+
+  /** confirm path: acquires the write gate (one write at a time), then
+      performs the verified apply */
+  const runPfApply = async () => {
+    if (writeBusyRef.current || !pfSettings) return;
+    acquireWrite();
+    genRef.current += 1;
+    await performPfApply();
   };
 
   /** Apply entry: the backend validates first (keys, never sentences)
       for the confirm step ("off" and "small" pause on a confirm, clean
-      requests go straight to the write). */
+      requests go straight to the write). The gate is acquired BEFORE the
+      validation await so a second click cannot race another validate or
+      a write, and the warning confirm always runs on the values it saw. */
   const applyPf = async () => {
     if (writeBusyRef.current || !pfSettings || pfUnchanged) return;
+    acquireWrite();
+    genRef.current += 1;
+    let warning: string | null;
     try {
-      const warning = await api.validatePagefileSettings(
+      warning = await api.validatePagefileSettings(
         pfAutomatic,
         pfDrive,
         pfMode,
         minInput,
         maxInput,
       );
-      if (warning === "off" || warning === "small") {
-        setPfConfirm({ warning });
-        return;
-      }
     } catch (e) {
+      releaseWrite();
       const raw = typeof e === "string" ? e : String(e);
       if (raw === "cancelled") return;
       failNotice({ title: t.dialog.somethingWrong, body: pfErrorBody(raw) });
       return;
     }
-    void runPfApply();
+    if (warning === "off" || warning === "small") {
+      releaseWrite();
+      setPfConfirm({ warning });
+      return;
+    }
+    await performPfApply();
   };
 
   return (

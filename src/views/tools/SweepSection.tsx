@@ -70,10 +70,13 @@ export function SweepSection(props: {
   failNotice: (notice: Notice | null) => void;
   /** reports cleanup activity to the shell (the exit confirm needs it) */
   onCleaningChange?: (active: boolean) => void;
+  /** reports any in-flight scan/clean so the shell can pin Back and
+      keep the section mounted while work is running */
+  onBusyChange?: (busy: boolean) => void;
   /** back control from the shell, rendered at the header row end */
   headerTrail?: ReactNode;
 }) {
-  const { showHint, failNotice, onCleaningChange, headerTrail } = props;
+  const { showHint, failNotice, onCleaningChange, onBusyChange, headerTrail } = props;
   const { t, lang } = useLang();
   const spotTheme = useSpotTheme();
   const hour12 = useHour12();
@@ -143,6 +146,7 @@ export function SweepSection(props: {
     if (clBusyRef.current) return;
     clBusyRef.current = true;
     setClBusy(true);
+    onBusyChange?.(true);
     setClCleanedFlash(false);
     setClProg(null);
     setClPhase("scan");
@@ -160,6 +164,7 @@ export function SweepSection(props: {
     } finally {
       clBusyRef.current = false;
       setClBusy(false);
+      onBusyChange?.(false);
       setClProg(null);
       setClPhase(null);
     }
@@ -168,6 +173,7 @@ export function SweepSection(props: {
     if (clBusyRef.current) return;
     clBusyRef.current = true;
     setClBusy(true);
+    onBusyChange?.(true);
     setClCleanedFlash(false);
     setClProg(null);
     setClPhase("scan");
@@ -183,6 +189,7 @@ export function SweepSection(props: {
     } finally {
       clBusyRef.current = false;
       setClBusy(false);
+      onBusyChange?.(false);
       setClProg(null);
       setClPhase(null);
     }
@@ -192,6 +199,7 @@ export function SweepSection(props: {
     setClConfirm(false);
     clBusyRef.current = true;
     setClBusy(true);
+    onBusyChange?.(true);
     setClCleanedFlash(false);
     onCleaningChange?.(true);
     setClProg(null);
@@ -232,6 +240,7 @@ export function SweepSection(props: {
     } finally {
       clBusyRef.current = false;
       setClBusy(false);
+      onBusyChange?.(false);
       onCleaningChange?.(false);
       setClProg(null);
       setClPhase(null);
@@ -325,7 +334,7 @@ export function SweepSection(props: {
   const clAllTicked =
     clTickable.length > 0 && clTickable.every((c) => clChecked.includes(c.id));
   const toggleClAll = () => {
-    if (clBusy) return;
+    if (clBusyRef.current) return;
     setClChecked((prev) =>
       clAllTicked
         ? prev.filter((id) => !clTickable.some((c) => c.id === id))

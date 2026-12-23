@@ -320,10 +320,13 @@ impl Engine {
         // time - a second start() that slipped through both gates would
         // double-spawn sources and orphan a writer (double-click race).
         //
-        // The fs guard is taken BEFORE the state lock (same order as the
-        // bulk-delete path): the session directory is born inside this
-        // critical section, so no bulk delete can enumerate it mid-birth.
-        let _fs_guard = self.fs_guard.lock().unwrap_or_else(|p| p.into_inner());
+        // The fs guard covers ONLY the directory birth (create + publish
+        // as Running), never the slow probes below: holding it across
+        // them made a concurrent session delete wait 10-25s on PowerShell
+        // / powercfg round-trips. Once the writer exists and the status is
+        // Running, delete paths refuse/exclude the live session id under
+        // the same guard, so the directory is still safe to leave.
+        let fs_guard = self.fs_guard.lock().unwrap_or_else(|p| p.into_inner());
         let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if st.status == SessionStatus::Running {
             return Err("SESSION_ALREADY_RUNNING".into());
@@ -362,6 +365,7 @@ impl Engine {
         st.status = SessionStatus::Running;
         st.auto_stop_at = auto_stop_secs.map(|s| Instant::now() + Duration::from_secs(s));
         drop(st);
+        drop(fs_guard);
         // Slow probes run UNLOCKED: holding the state lock across 5-10s
         // PowerShell spawns wedged stop()/status() for ~20s. Status is
         // already Running so a concurrent stop() flips to Stopping and the
@@ -416,7 +420,6 @@ impl Engine {
         {
             let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if st.status != SessionStatus::Running {
-                drop(_fs_guard);
                 return Err("SESSION_STOPPED_DURING_START".into());
             }
             if let Some((gr, mem)) = gpu_max {
@@ -462,12 +465,10 @@ impl Engine {
         // window (lib.rs spawns guards only on Ok, so Err spawns nothing).
         if self.shutdown_requested.load(Ordering::SeqCst) {
             running.store(false, Ordering::SeqCst);
-            drop(_fs_guard);
             let _ = self.stop_with_reason(StopReason::Manual);
             return Err("APP_SHUTTING_DOWN".into());
         }
 
-        drop(_fs_guard);
         Ok(gen)
     }
 
@@ -549,14 +550,23 @@ impl Engine {
         let close_evs = st.detector.finish(&now);
         note_issue_kinds(&close_evs, &mut st.issue_kinds);
         st.events.extend(close_evs);
+        let kinds = st.issue_kinds.len() as u32;
+        let writer = st.writer.take();
+        let events = std::mem::take(&mut st.events);
+        let started = st.started_at.clone().unwrap_or_default();
+        let th = st.thresholds.clone();
+        let total = st.samples_total;
+        let storage_write_failed = st.storage_write_failed;
+        // Finalization (report/CSV/metrics on disk) and the verdict build
+        // run UNLOCKED: status() and live_session_id() must not queue
+        // behind disk I/O while the session is Stopping. Nothing else
+        // mutates the session in this state: on_sample returns unless
+        // status == Running, and concurrent stop() callers wait on the
+        // condvar until the commit below publishes the outcome.
+        drop(st);
 
-        let report = match st.writer.take() {
+        let report = match writer {
             Some(mut w) => {
-                let events = std::mem::take(&mut st.events);
-                let started = st.started_at.clone().unwrap_or_default();
-                let th = st.thresholds.clone();
-                let total = st.samples_total;
-                let storage_write_failed = st.storage_write_failed;
                 super::logging::info(&format!(
                     "session stopping: {total} samples, {} events",
                     events.len()
@@ -567,7 +577,6 @@ impl Engine {
                     Ok(p) => super::logging::info(&format!("report written: {}", p.display())),
                     Err(e) => super::logging::error(&format!("finalize failed: {e}")),
                 }
-                st.events = events;
                 // a failed finalize is a real error (summary unwritten);
                 // an absent writer is a benign double-stop (already finished)
                 match path {
@@ -575,6 +584,8 @@ impl Engine {
                     Err(e) => {
                         // the SAME outcome reaches every waiter: an error
                         // must not vanish for callers that joined the stop
+                        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+                        st.events = events;
                         st.status = SessionStatus::Finished;
                         st.finalize_result = Some(Err(e.clone()));
                         drop(st);
@@ -592,14 +603,13 @@ impl Engine {
         // history-preserving. Rebuild the headline from the same finalized
         // evidence the report keeps, so a session with findings can never
         // read "Nothing unusual / 0 seconds" again.
-        {
-            let (cards, secs) = super::diagnoser::final_verdict(&st.events, &now);
-            let kinds = st.issue_kinds.len() as u32;
-            if let Some(ui) = st.last_ui.as_mut() {
-                ui.diagnoses = cards;
-                ui.lag_count = secs;
-                ui.issue_kinds = kinds;
-            }
+        let (cards, secs) = super::diagnoser::final_verdict(&events, &now);
+        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        st.events = events;
+        if let Some(ui) = st.last_ui.as_mut() {
+            ui.diagnoses = cards;
+            ui.lag_count = secs;
+            ui.issue_kinds = kinds;
         }
         // the commit: status, stored outcome, and wake-up land together -
         // Finished never reads before the outcome exists

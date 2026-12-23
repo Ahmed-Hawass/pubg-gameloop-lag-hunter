@@ -4,7 +4,7 @@
 // tasks from the engine's own grouping (never guessed in the UI).
 
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
@@ -373,5 +373,31 @@ describe("ProcessesView", () => {
       expect(apiMock.topProcesses).toHaveBeenCalledWith(true);
     });
     await screen.findByText("chrome");
+  });
+
+  it("a same-tick double confirm ends the process once, and cannot be dismissed mid-wait", async () => {
+    const user = userEvent.setup();
+    apiMock.topProcesses.mockResolvedValue(answer);
+    apiMock.getSettings.mockResolvedValue(settings());
+    apiMock.endProcesses.mockReturnValue(new Promise(() => {}));
+    render(React.createElement(ProcessesView, { active: false }));
+    await screen.findByText("chrome");
+    await user.click(screen.getAllByText(en.endTask)[0]);
+    await screen.findByText(en.endConfirmTitle("chrome"));
+    const confirmBtn = within(
+      screen.getByText(en.endConfirmTitle("chrome")).closest(".dialog-box")!,
+    )
+      .getByText(en.endTask)
+      .closest("button")!;
+    // two native clicks inside one act: React has not re-rendered yet, so
+    // only the synchronous PID gate can refuse the second kill
+    act(() => {
+      confirmBtn.click();
+      confirmBtn.click();
+    });
+    expect(apiMock.endProcesses).toHaveBeenCalledOnce();
+    // a dismissal attempt while the kill is awaiting the engine is ignored
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByText(en.endConfirmTitle("chrome"))).toBeTruthy();
   });
 });

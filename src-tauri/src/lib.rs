@@ -154,22 +154,34 @@ async fn end_processes(pids: Vec<u32>) -> Result<(), String> {
 #[tauri::command]
 async fn process_icons(pids: Vec<u32>) -> Vec<engine::icons::ProcessIcon> {
     let _t = engine::logging::timed("ipc: process_icons");
-    tauri::async_runtime::spawn_blocking(move || engine::icons::process_icons(&pids))
-        .await
-        .unwrap_or_default()
+    match tauri::async_runtime::spawn_blocking(move || engine::icons::process_icons(&pids)).await {
+        Ok(icons) => icons,
+        Err(e) => {
+            engine::logging::warn(&format!("process_icons task failed: {e}"));
+            Vec::new()
+        }
+    }
 }
 
 /// Startup programs, live from the registry + both Startup folders
 /// (in-process reads, milliseconds - no PowerShell spawn). Icons ride
 /// along resolved so exe paths never cross bare; the UI paints rows
-/// straight from this answer.
+/// straight from this answer. Icon extraction is part of the blocking
+/// task (one pool item, never blocking the async runtime thread).
 #[tauri::command]
 async fn startup_entries() -> Vec<engine::startup::StartupEntry> {
     let _t = engine::logging::timed("ipc: startup_entries");
-    let entries = tauri::async_runtime::spawn_blocking(engine::startup::startup_list)
-        .await
-        .unwrap_or_default();
-    with_startup_icons(entries)
+    match tauri::async_runtime::spawn_blocking(|| {
+        with_startup_icons(engine::startup::startup_list())
+    })
+    .await
+    {
+        Ok(entries) => entries,
+        Err(e) => {
+            engine::logging::warn(&format!("startup_entries task failed: {e}"));
+            Vec::new()
+        }
+    }
 }
 
 /// Flip one startup entry by id (enable/disable via the StartupApproved
@@ -249,9 +261,13 @@ fn with_startup_icons(
 /// reads only what the switches mirror.
 #[tauri::command]
 async fn tweak_states() -> engine::system::TweakStates {
-    tauri::async_runtime::spawn_blocking(engine::system::query_tweak_states)
-        .await
-        .unwrap_or_else(|_| engine::system::TweakStates::fallback())
+    match tauri::async_runtime::spawn_blocking(engine::system::query_tweak_states).await {
+        Ok(states) => states,
+        Err(e) => {
+            engine::logging::warn(&format!("tweak_states task failed: {e}"));
+            engine::system::TweakStates::fallback()
+        }
+    }
 }
 
 #[tauri::command]

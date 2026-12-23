@@ -111,6 +111,29 @@ export const en = {
     STARTUP_UNKNOWN_ID: "That startup entry is no longer listed. The list was re-read.",
     STARTUP_LOCKED: "That startup entry is locked by Windows and can't be changed from here.",
     STARTUP_WRITE_FAILED: "The change couldn't be verified, so it wasn't applied.",
+    TWEAK_DVR_VALUE_INVALID: "That value isn't valid for background recording.",
+    TWEAK_STORAGESENSE_VALUE_INVALID: "That value isn't valid for automatic cleanup.",
+    TWEAK_GAMEMODE_VALUE_INVALID: "That value isn't valid for Game Mode.",
+    TWEAK_GPUPREF_VALUE_INVALID: "That value isn't valid for the GPU preference.",
+    TWEAK_FSO_VALUE_INVALID: "That value isn't valid for fullscreen optimizations.",
+    TWEAK_MOUSE_VALUE_INVALID: "That value isn't valid for mouse acceleration.",
+    TWEAK_WINDOWEDOPT_VALUE_INVALID: "That value isn't valid for windowed game optimizations.",
+    TWEAK_POWERPLAN_VALUE_INVALID: "That value isn't valid for the power plan.",
+    TWEAK_MEMORYINTEGRITY_VALUE_INVALID: "That value isn't valid for Memory integrity.",
+    TWEAK_UNKNOWN: "That option isn't recognized.",
+    TWEAK_ELEVATED_UNSUPPORTED: "That option can't be changed with administrator rights.",
+    TWEAK_READ_FAILED: "Couldn't read this setting from Windows. Try again.",
+    TWEAK_WRITE_FAILED: "Windows didn't accept the change. Try again.",
+    TWEAK_STORAGE_SENSE_UNAVAILABLE: "Automatic cleanup isn't available on this Windows build.",
+    TWEAK_GPUPREF_UNSUPPORTED:
+      "The high-performance GPU preference needs Windows 10 version 1803 or later.",
+    GAMELOOP_EXE_NOT_FOUND:
+      "GameLoop's executables weren't found. Open GameLoop once, then try again.",
+    TWEAK_WINDOWEDOPT_UNSUPPORTED:
+      "Windowed game optimizations need Windows 11 or later.",
+    TWEAK_POWERCFG_FAILED: "Windows couldn't change the power plan. Try again.",
+    TWEAK_POWERPLAN_CREATE_FAILED:
+      "Windows couldn't create a High performance power plan. Try again.",
   } as Record<string, string>,
 
   // ---- report highlights (composed in the UI from event kinds) ----

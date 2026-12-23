@@ -733,14 +733,12 @@ fn validate_session_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolve a session dir fail-closed: strict id, not a symlink, and
-/// canonicalized inside the sessions root (a planted junction pointing
-/// at System32 must never be emptied by the Reports delete buttons).
-fn checked_session_dir(id: &str) -> Result<PathBuf, String> {
-    validate_session_id(id)?;
-    let root = sessions_root();
-    let dir = root.join(id);
-    let meta = std::fs::symlink_metadata(&dir).map_err(|_| format!("session not found: {id}"))?;
+/// One fail-closed session dir check: not a symlink/reparse point, is a
+/// directory, and canonicalizes inside the sessions root. Called before
+/// use AND again immediately before deletion so a swap after the first
+/// check cannot turn the delete into a junction traversal.
+fn validated_session_dir(dir: &Path, canonical_root: &Path) -> Result<PathBuf, String> {
+    let meta = std::fs::symlink_metadata(dir).map_err(|_| "session not found".to_string())?;
     if meta.is_symlink() {
         return Err("session is a link, refusing".into());
     }
@@ -752,26 +750,49 @@ fn checked_session_dir(id: &str) -> Result<PathBuf, String> {
             return Err("session is a link, refusing".into());
         }
     }
-    if !dir.is_dir() {
-        return Err(format!("session not found: {id}"));
+    if !meta.is_dir() {
+        return Err("session is not a directory".into());
     }
-    let canonical_root = root
-        .canonicalize()
-        .map_err(|e| format!("app data unavailable: {e}"))?;
     let canonical = dir
         .canonicalize()
         .map_err(|e| format!("session unreadable: {e}"))?;
-    if !canonical.starts_with(&canonical_root) {
+    if !canonical.starts_with(canonical_root) {
         return Err("session escapes the app data folder".into());
     }
     Ok(canonical)
 }
 
+/// Resolve a session dir fail-closed: strict id, not a symlink, and
+/// canonicalized inside the sessions root (a planted junction pointing
+/// at System32 must never be emptied by the Reports delete buttons).
+fn checked_session_dir(id: &str) -> Result<PathBuf, String> {
+    validate_session_id(id)?;
+    let root = sessions_root();
+    let dir = root.join(id);
+    if std::fs::symlink_metadata(&dir).is_err() {
+        return Err(format!("session not found: {id}"));
+    }
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|e| format!("app data unavailable: {e}"))?;
+    validated_session_dir(&dir, &canonical_root)
+}
+
 /// Delete a session directory (Reports page cleanup).
 pub fn delete_session(id: &str) -> Result<(), String> {
     // refuse anything that doesn't look like a session id (path safety)
-    let dir = checked_session_dir(id)?;
-    fs::remove_dir_all(&dir).map_err(|e| format!("cannot delete: {e}"))
+    let checked = checked_session_dir(id)?;
+    let root = sessions_root();
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|e| format!("app data unavailable: {e}"))?;
+    // fresh re-check right before removal; a directory swapped for a
+    // junction while the first check ran is refused, never traversed
+    let fresh = validated_session_dir(&root.join(id), &canonical_root)?;
+    if fresh != checked {
+        return Err("session changed during delete, refusing".into());
+    }
+    fs::remove_dir_all(&fresh).map_err(|e| format!("cannot delete: {e}"))
 }
 
 /// Delete every saved session directory (bulk cleanup from Reports).
@@ -799,29 +820,14 @@ pub fn delete_all_sessions(root: &Path, exclude_id: Option<&str>) -> Result<Vec<
         let p = e.path();
         // same link + containment gate as single delete: a planted
         // junction must never be emptied by the bulk button either
-        let Ok(meta) = std::fs::symlink_metadata(&p) else {
+        let Ok(canonical) = validated_session_dir(&p, &canonical_root) else {
             continue;
         };
-        if meta.is_symlink() {
-            continue;
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                continue;
-            }
-        }
-        if !p.is_dir() {
-            continue;
-        }
-        if let Ok(canonical) = p.canonicalize() {
-            if !canonical.starts_with(&canonical_root) {
-                continue;
-            }
-        } else {
-            continue;
+        // fresh re-check right before removal (a swap after the first
+        // check must not turn remove_dir_all into a junction traversal)
+        match validated_session_dir(&p, &canonical_root) {
+            Ok(fresh) if fresh == canonical => {}
+            _ => continue,
         }
         if fs::remove_dir_all(&p).is_ok() {
             deleted.push(name);
@@ -1238,6 +1244,45 @@ mod tests {
         assert!(d.join("not-a-session").is_dir());
         assert!(d.join("loose.txt").is_file());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn delete_all_refuses_linked_session_dirs() {
+        // a session-shaped junction must be refused without touching its
+        // target (fresh link/reparse check before deletion)
+        let d = std::env::temp_dir().join(format!("lh-dellink-{}", std::process::id()));
+        let target = std::env::temp_dir().join(format!("lh-dellink-target-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&target);
+        fs::create_dir_all(&d).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("victim.txt"), "keep").unwrap();
+        let link = d.join("session-2026-01-03_000000");
+        let mk = std::process::Command::new(super::super::system::system32_exe("cmd.exe"))
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                link.to_str().unwrap(),
+                target.to_str().unwrap(),
+            ])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if mk {
+            let out = delete_all_sessions(&d, None).unwrap();
+            assert!(
+                out.is_empty(),
+                "a linked session dir must not be reported deleted"
+            );
+            assert!(
+                target.join("victim.txt").is_file(),
+                "junction target survives"
+            );
+            let _ = fs::remove_dir(&link);
+        }
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&target);
     }
 
     #[test]
