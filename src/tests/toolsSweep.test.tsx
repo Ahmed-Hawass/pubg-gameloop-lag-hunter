@@ -8,7 +8,7 @@
 // deletes exactly the ticked ids.
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
@@ -281,5 +281,35 @@ describe("ToolsView storage sweep", () => {
     await screen.findByText(
       `${en.cleanupLast(10, "2026-09-20 2:30 PM")} · ${en.cleanup30d(20)}`,
     );
+  });
+
+  it("Back stays pinned while a sweep scan is in flight, then returns", async () => {
+    const user = userEvent.setup();
+    let resolveScan!: (v: ReturnType<typeof cleanupScan>) => void;
+    apiMock.storageScan.mockReturnValue(
+      new Promise<ReturnType<typeof cleanupScan>>((r) => {
+        resolveScan = r;
+      }),
+    );
+    await openSweep(user);
+    await user.click(screen.getByText(en.cleanupScan));
+    await waitFor(() => {
+      expect(apiMock.storageScan).toHaveBeenCalledOnce();
+    });
+    const back = screen.getByRole("button", { name: en.toolsBack });
+    expect(back).toBeDisabled();
+    // the disabled control cannot leave the page mid-scan
+    await user.click(back);
+    expect(screen.getByText(en.cleanupScan)).toBeTruthy();
+    await act(async () => {
+      resolveScan(cleanupScan());
+    });
+    await waitFor(() => {
+      expect(back).toBeEnabled();
+    });
+    await user.click(back);
+    // back on the landing: the cards are shown again
+    await screen.findByText(en.toolGamingTweaks);
+    expect(screen.queryByText(en.cleanupScan)).toBeNull();
   });
 });

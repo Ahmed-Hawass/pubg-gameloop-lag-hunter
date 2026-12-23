@@ -56,6 +56,23 @@ export default function App() {
   const { t, lang } = useLang();
   const [status, setStatus] = useState<StatusPayload>({ status: "idle", ui: null });
   const [busy, setBusy] = useState(false);
+  /** synchronous toggle gate: state lags one tick, a double press must not
+      start two sessions (same ref pattern as the tray ops) */
+  const busyRef = useRef(false);
+  /** engine pushes bump this sequence: a snapshot requested BEFORE a push
+      arrived must not paint over the newer pushed truth on arrival */
+  const statePushSeqRef = useRef(0);
+  /** per-preference request generations: an older rollback must never
+      overwrite a newer choice (only the latest request may revert) */
+  const themeReqRef = useRef(0);
+  const showUnsupportedReqRef = useRef(0);
+  const dismissedCardsReqRef = useRef(0);
+  const durationReqRef = useRef(0);
+  const sidebarReqRef = useRef(0);
+  /** update-announcement gate per version: one in-flight check at a time,
+      and a version already presented is never announced twice */
+  const updateCheckRef = useRef<string | null>(null);
+  const updateShownRef = useRef<string | null>(null);
   const [durationSecs, setDurationSecs] = useState<number>(300);
   const [dialogKey, setDialogKey] = useState<string | null>(null);
   const [dialogTitle, setDialogTitle] = useState<string | null>(null);
@@ -211,26 +228,32 @@ export default function App() {
   }, [themeSetting]);
 
   const onThemeChange = (v: ThemeSetting) => {
+    const req = ++themeReqRef.current;
     const previous = themeSetting;
     setThemeSetting(v);
     void api.setTheme(v).catch((error) => {
+      if (themeReqRef.current !== req) return;
       setThemeSetting(previous);
       showSettingsError(error);
     });
   };
 
   const onShowUnsupportedChange = (v: boolean) => {
+    const req = ++showUnsupportedReqRef.current;
     const previous = showUnsupported;
     setShowUnsupported(v);
     void api.setShowUnsupported(v).catch((error) => {
+      if (showUnsupportedReqRef.current !== req) return;
       setShowUnsupported(previous);
       showSettingsError(error);
     });
   };
   const dismissGameLoopCard = () => {
+    const req = ++dismissedCardsReqRef.current;
     const previous = dismissedCards ?? [];
     setDismissedCards([...previous, "gameloop-not-installed"]);
     void api.dismissIntroCard("gameloop-not-installed").catch((error) => {
+      if (dismissedCardsReqRef.current !== req) return;
       setDismissedCards(previous);
       showSettingsError(error);
     });
@@ -272,21 +295,31 @@ export default function App() {
   // it. The version is announced only when the modal truly shows.
   useEffect(() => {
     if (!updateInfo || onboardingDone !== true) return;
+    const version = updateInfo.version;
+    if (updateCheckRef.current === version || updateShownRef.current === version) return;
+    updateCheckRef.current = version;
     void api
-      .updateAlreadyAnnounced(updateInfo.version)
+      .updateAlreadyAnnounced(version)
       .then((announced) => {
+        // a newer update version took over this gate while the ask was in
+        // flight: the stale answer must not open or announce the old one
+        if (updateCheckRef.current !== version) return;
         if (
           shouldShowUpdateModal(
             updateInfo,
             firstRunAdviceUp || gameAdviceUp || backgroundAdviceUp,
-            announced ? updateInfo.version : null,
+            announced ? version : null,
           )
         ) {
+          updateShownRef.current = version;
           openUpdateModal();
-          void api.announceUpdate(updateInfo.version).catch(() => {});
+          void api.announceUpdate(version).catch(() => {});
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (updateCheckRef.current === version) updateCheckRef.current = null;
+      });
   }, [updateInfo, firstRunAdviceUp, gameAdviceUp, backgroundAdviceUp, onboardingDone, openUpdateModal]);
 
   // state pushes land here (live + final): a finished session caused by
@@ -297,6 +330,7 @@ export default function App() {
   // launch flag can never go stale (language switch mid-session included).
   const handleStateRef = useRef<(p: StatusPayload) => void>(() => {});
   const handleState = (payload: StatusPayload) => {
+    statePushSeqRef.current += 1;
     setStatus(payload);
     if (
       payload.status === "finished" &&
@@ -321,10 +355,17 @@ export default function App() {
     const un = onEngineState((ev) => {
       handleStateRef.current(ev.payload);
     }).catch(() => null);
+    // subscribe first, snapshot second: the snapshot only fills whatever
+    // arrived before its request - a push landing while it is in flight
+    // bumps the sequence below and wins (never overwritten by stale data)
+    const snapshotSeq = statePushSeqRef.current;
     api
       .getState()
-      .then(setStatus)
+      .then((s) => {
+        if (statePushSeqRef.current === snapshotSeq) setStatus(s);
+      })
       .catch((e) => {
+        if (statePushSeqRef.current !== snapshotSeq) return;
         // a novel failure gets the localized unknown-error dialog, never
         // a raw English string inside an Arabic UI
         const raw = typeof e === "string" ? e : String(e);
@@ -383,9 +424,11 @@ export default function App() {
   }, []);
 
   const chooseDuration = (secs: number) => {
+    const req = ++durationReqRef.current;
     const previous = durationSecs;
     setDurationSecs(secs);
     void api.setAutoStop(Math.round(secs / 60)).catch((error) => {
+      if (durationReqRef.current !== req) return;
       setDurationSecs(previous);
       showSettingsError(error);
     });
@@ -393,10 +436,12 @@ export default function App() {
 
   const toggleSidebar = () => {
     if (collapsed == null) return; // settings still loading - nothing to flip
+    const req = ++sidebarReqRef.current;
     const previous = collapsed;
     const next = !collapsed;
     setCollapsed(next);
     void api.setSidebarCollapsed(next).catch((error) => {
+      if (sidebarReqRef.current !== req) return;
       setCollapsed(previous);
       showSettingsError(error);
     });
@@ -406,6 +451,8 @@ export default function App() {
   // a dialog instead (the tray's silent start uses this to decide whether
   // the window needs to come back; the Monitor button ignores the answer).
   const toggle = async (): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
     try {
       if (status.status === "running") {
@@ -420,9 +467,12 @@ export default function App() {
         // the user stopped mid-startup: the stop already won and the start
         // correctly aborted, so there is nothing to report - refresh the
         // snapshot quietly instead of crying wolf with an error dialog
+        const seq = statePushSeqRef.current;
         await api
           .getState()
-          .then(setStatus)
+          .then((s) => {
+            if (statePushSeqRef.current === seq) setStatus(s);
+          })
           .catch(() => {});
         return true;
       }
@@ -437,6 +487,7 @@ export default function App() {
       setDialogKey(d.key);
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };

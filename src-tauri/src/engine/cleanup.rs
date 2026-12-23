@@ -481,6 +481,60 @@ pub fn clean_admin(ids: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// True for any link-like filesystem entry: a symlink or (on Windows) a
+/// reparse point such as a junction. One predicate for roots and entries.
+fn meta_is_link(meta: &std::fs::Metadata) -> bool {
+    if meta.is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Fresh containment + link check immediately before unlinking one file.
+/// No other filesystem work sits between the check and `remove_file`, so
+/// a symlink/junction swapped in after the directory scan is refused
+/// instead of followed. `keep_ms` (with `now`) re-applies the age gate on
+/// the same fresh metadata.
+fn remove_contained_file(
+    root: &Path,
+    canonical_root: &Path,
+    path: &Path,
+    keep_ms: Option<(i64, i64)>,
+) -> bool {
+    if root_is_link(root) {
+        return false;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta_is_link(&meta) || meta.is_dir() {
+        return false;
+    }
+    if let Some((keep, now)) = keep_ms {
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| now.saturating_sub(d.as_millis() as i64) > keep)
+            .unwrap_or(false);
+        if !old {
+            return false;
+        }
+    }
+    match path.canonicalize() {
+        Ok(c) if c.starts_with(canonical_root) => std::fs::remove_file(path).is_ok(),
+        _ => false,
+    }
+}
+
 /// Delete only files older than `keep_ms` (direct children). Fresh
 /// files, links and dirs are left alone; locked files are skipped.
 /// A linked root is refused like in [`empty_dir_contents`].
@@ -508,28 +562,8 @@ fn remove_old_files(dir: &Path, keep_ms: i64) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.is_symlink() || meta.is_dir() {
-            continue;
-        }
-        if !path
-            .canonicalize()
-            .map(|c| c.starts_with(&canonical))
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        let old = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| now.saturating_sub(d.as_millis() as i64) > keep_ms)
-            .unwrap_or(false);
-        if old {
-            let _ = std::fs::remove_file(&path);
-        }
+        // fresh metadata + containment re-check lands right before delete
+        let _ = remove_contained_file(dir, &canonical, &path, Some((keep_ms, now)));
     }
 }
 
@@ -670,20 +704,8 @@ fn remove_thumb_caches(dir: &Path) {
         if !(name.starts_with("thumbcache_") && name.ends_with(".db")) {
             continue;
         }
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.is_symlink() || meta.is_dir() {
-            continue;
-        }
-        if !path
-            .canonicalize()
-            .map(|c| c.starts_with(&canonical))
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        let _ = std::fs::remove_file(&path);
+        // fresh metadata + containment re-check lands right before delete
+        let _ = remove_contained_file(dir, &canonical, &path, None);
     }
 }
 
@@ -1005,23 +1027,9 @@ fn recycle_bin_bytes() -> Option<u64> {
 /// skipped with a log line. Same primitive as the per-entry link
 /// checks below (one rule for links everywhere). Checked once per root.
 fn root_is_link(root: &Path) -> bool {
-    let Ok(meta) = std::fs::symlink_metadata(root) else {
-        return false;
-    };
-    if meta.is_symlink() {
-        return true;
-    }
-    // junctions surface as reparse points rather than symlinks:
-    // either shape means "deleting inside" hits the target instead
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
-    }
-    false
+    std::fs::symlink_metadata(root)
+        .map(|meta| meta_is_link(&meta))
+        .unwrap_or(false)
 }
 
 /// Delete a dir's CONTENTS, never the dir itself. Refuses a linked root
@@ -1303,6 +1311,54 @@ mod tests {
         assert!(dir.join("iconcache_16.db").exists(), "icon caches stay");
         assert!(dir.join("other.txt").exists(), "siblings stay");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn linked_entries_are_refused_before_delete() {
+        // a junction planted in the sweep dir after the scan must never
+        // lead deletion into its target (the fresh link check runs right
+        // before remove_file)
+        let root = temp_workdir("linkentry");
+        let target_thumb = temp_workdir("linkentry-thumb-target");
+        let target_old = temp_workdir("linkentry-old-target");
+        let victim_thumb = target_thumb.join("thumbcache_256.db");
+        let victim_old = target_old.join("victim.dmp");
+        std::fs::write(&victim_thumb, "keep").unwrap();
+        std::fs::write(&victim_old, "keep").unwrap();
+        let link_thumb = root.join("thumbcache_256.db");
+        let link_old = root.join("old.dmp");
+        let cmd = crate::engine::system::system32_exe("cmd.exe");
+        let mk = |link: &Path, target: &Path| {
+            std::process::Command::new(&cmd)
+                .args([
+                    "/C",
+                    "mklink",
+                    "/J",
+                    link.to_str().unwrap(),
+                    target.to_str().unwrap(),
+                ])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false)
+        };
+        if mk(&link_thumb, &target_thumb) && mk(&link_old, &target_old) {
+            remove_thumb_caches(&root);
+            assert!(
+                victim_thumb.is_file(),
+                "a junction entry must not delete its target's file"
+            );
+            remove_old_files(&root, 0);
+            assert!(
+                victim_old.is_file(),
+                "a junction entry must not delete its target's file"
+            );
+            // remove the junctions themselves, never through them
+            let _ = std::fs::remove_dir(&link_thumb);
+            let _ = std::fs::remove_dir(&link_old);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&target_thumb);
+        let _ = std::fs::remove_dir_all(&target_old);
     }
 
     #[test]

@@ -94,15 +94,21 @@ export function ReportsView(props: {
       OUT OF ORDER, and the older report must never overwrite the newer
       one the user actually picked */
   const loadSeqRef = useRef(0);
+  /** the list-read sequence: a refresh that started before a delete or a
+      newer refresh must never resurrect a removed row on arrival */
+  const listSeqRef = useRef(0);
 
   const refresh = () => {
+    const seq = ++listSeqRef.current;
     api
       .sessionEntries()
       .then((e) => {
+        if (seq !== listSeqRef.current) return;
         setEntries(e);
         setLoadFailed(null);
       })
       .catch((e) => {
+        if (seq !== listSeqRef.current) return;
         setLoadFailed(toErrorBody(e, t));
       });
   };
@@ -279,6 +285,19 @@ export function ReportsView(props: {
     return () => window.removeEventListener(APP_DIALOG_OPEN_EVENT, onAppDialog);
   }, [confirmDelete, confirmDeleteAll]);
 
+  const noticeDialog = notice ? (
+    <Dialog
+      title={notice.title}
+      body={notice.body}
+      kind="notice"
+      okLabel={t.dialog.ok}
+      onClose={() => setNotice(null)}
+    />
+  ) : null;
+  // the notice yields to the app-level dialog, same as the confirms
+  // above - one modal surface, one Escape closing one thing
+  const noticeYield = <NoticeYield notice={notice} setNotice={setNotice} />;
+
   // ---- report reader ------------------------------------------------
   if (report) {
     const meta = outcomeMeta[report.outcome] ?? outcomeMeta.partial;
@@ -402,6 +421,8 @@ export function ReportsView(props: {
               }}
           />
         </div>
+        {noticeDialog}
+        {noticeYield}
       </div>
     );
   }
@@ -417,11 +438,21 @@ export function ReportsView(props: {
         // the LIST failed to load: a page state with a retry (never a
         // modal - the one surface stays free for action failures), same
         // shape as SystemView's honest error state
-        <EmptyState
-          icon={<FileWarning size={18} />}
-          title={t.dialog.somethingWrong}
-          hint={loadFailed}
-        />
+        <>
+          <div className="procs-retry">
+            <Button
+              label={t.refresh}
+              icon={<RotateCw size={14} />}
+              variant="ghost"
+              onClick={() => refresh()}
+            />
+          </div>
+          <EmptyState
+            icon={<FileWarning size={18} />}
+            title={t.dialog.somethingWrong}
+            hint={loadFailed}
+          />
+        </>
       ) : entries === null ? (
         <EmptyState icon={<RotateCw size={18} />} title={t.loadingSessions} hint="" spin />
       ) : entries.length === 0 ? (
@@ -563,19 +594,8 @@ export function ReportsView(props: {
       {/* action failure (open report / delete / open folder) - the
           unified Dialog, exactly like the Tools tab's failed-write
           notice: the user asked for something and it did not happen */}
-      {notice ? (
-        <Dialog
-          title={notice.title}
-          body={notice.body}
-          kind="notice"
-          okLabel={t.dialog.ok}
-          onClose={() => setNotice(null)}
-        />
-      ) : null}
-
-      {/* the notice yields to the app-level dialog, same as the confirms
-          above - one modal surface, one Escape closing one thing */}
-      <NoticeYield notice={notice} setNotice={setNotice} />
+      {noticeDialog}
+      {noticeYield}
     </div>
   );
 }

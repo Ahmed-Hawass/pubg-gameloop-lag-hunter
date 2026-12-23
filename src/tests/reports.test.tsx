@@ -3,7 +3,7 @@
 // and reported back, and a failed list is a page state, never a modal.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
@@ -317,5 +317,63 @@ describe("ReportsView", () => {
     // production shape in, converted pixels out (empty clocks stay empty)
     const item = document.querySelector(".report-moments li")!;
     expect(item.textContent).toContain("(2:30:05 PM)");
+  });
+
+  it("a failed list offers a Retry that reloads the sessions", async () => {
+    const user = userEvent.setup();
+    apiMock.sessionEntries.mockRejectedValue("RPT_LIST_DOWN");
+    open();
+    await screen.findByText(en.dialog.somethingWrong);
+    expect(screen.getByText(en.dialog.unknownErrorBody("RPT_LIST_DOWN"))).toBeTruthy();
+    apiMock.sessionEntries.mockReset();
+    apiMock.sessionEntries.mockResolvedValue(entries);
+    await user.click(screen.getByText(en.refresh));
+    await screen.findByText("2026-09-25 10:00");
+    expect(apiMock.sessionEntries).toHaveBeenCalledOnce();
+  });
+
+  it("a stale list refresh never overwrites a newer answer", async () => {
+    let resolveOld!: (e: SessionEntry[]) => void;
+    let resolveNew!: (e: SessionEntry[]) => void;
+    const oldList = new Promise<SessionEntry[]>((r) => {
+      resolveOld = r;
+    });
+    const newList = new Promise<SessionEntry[]>((r) => {
+      resolveNew = r;
+    });
+    apiMock.sessionEntries.mockReturnValueOnce(oldList).mockReturnValueOnce(newList);
+    open();
+    await waitFor(() => {
+      expect(apiMock.sessionEntries).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      resolveNew([entries[1]]);
+    });
+    await screen.findByText("2026-09-25 11:00");
+    await act(async () => {
+      resolveOld(entries);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("2026-09-25 10:00")).toBeNull();
+    });
+    expect(screen.getByText("2026-09-25 11:00")).toBeTruthy();
+  });
+
+  it("a failed action inside an open report lands on the visible notice dialog", async () => {
+    const user = userEvent.setup();
+    apiMock.sessionEntries.mockResolvedValue(entries);
+    apiMock.loadReport.mockResolvedValue(report);
+    apiMock.openPath.mockRejectedValue("RPT_NO_SHELL");
+    open();
+    await screen.findByText("2026-09-25 10:00");
+    await user.click(
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
+    );
+    await screen.findByText(en.sessionReport);
+    await user.click(screen.getByRole("button", { name: en.openReportFile }));
+    await screen.findByText(en.dialog.unknownErrorBody("RPT_NO_SHELL"));
+    expect(document.querySelector(".dialog-overlay")).toBeTruthy();
+    await user.click(screen.getByText(en.dialog.ok));
+    expect(screen.queryByText(en.dialog.unknownErrorBody("RPT_NO_SHELL"))).toBeNull();
   });
 });

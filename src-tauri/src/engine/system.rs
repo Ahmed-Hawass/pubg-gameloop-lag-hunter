@@ -166,45 +166,27 @@ pub fn powershell_available() -> bool {
 fn probe_powershell() -> bool {
     #[cfg(windows)]
     {
-        use std::io::Read;
-        use std::os::windows::process::CommandExt;
-        let Ok(mut child) = super::sampler::spawn_tracked(
-            Command::new(powershell_exe())
-                .args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "Write-Output ok",
-                ])
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .creation_flags(NO_WINDOW),
-        ) else {
-            return false;
-        };
-        // bounded wait: a blocked PS must never hang the app startup
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if !status.success() {
-                        return false;
-                    }
-                    let mut out = String::new();
-                    if let Some(mut s) = child.stdout.take() {
-                        let _ = s.read_to_string(&mut out);
-                    }
-                    return out.trim().eq_ignore_ascii_case("ok");
-                }
-                Ok(None) => {
-                    if std::time::Instant::now() >= deadline {
-                        let _ = child.kill();
-                        return false;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
-                Err(_) => return false,
+        let mut cmd = Command::new(powershell_exe());
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Write-Output ok",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW);
+        // The shared bounded runner drains stdout/stderr on reader threads
+        // with its own deadline: a profile script/grandchild still holding
+        // the stdout pipe after powershell exits can never hang startup.
+        match super::sampler::output_tracked(&mut cmd, std::time::Duration::from_secs(5)) {
+            Ok(out) => {
+                out.status.success()
+                    && String::from_utf8_lossy(&out.stdout)
+                        .trim()
+                        .eq_ignore_ascii_case("ok")
             }
+            Err(_) => false,
         }
     }
     #[cfg(not(windows))]
@@ -1290,9 +1272,17 @@ pub fn classify_process(session: Option<u32>, path: Option<&str>, windir: &str) 
     }
     match path {
         Some(p) if !p.is_empty() => {
-            if p.to_ascii_lowercase()
-                .starts_with(&windir.to_ascii_lowercase())
-            {
+            let lower = p.to_ascii_lowercase();
+            let root = windir.trim_end_matches(['\\', '/']).to_ascii_lowercase();
+            // component boundary: C:\Windows.old or C:\WindowsApps are
+            // NOT inside C:\Windows (a raw prefix match mislabeled them
+            // as system and blocked an otherwise allowed end-process)
+            let inside = !root.is_empty()
+                && (lower == root
+                    || lower
+                        .strip_prefix(&root)
+                        .is_some_and(|rest| rest.starts_with('\\') || rest.starts_with('/')));
+            if inside {
                 "system"
             } else {
                 "app"
@@ -2163,12 +2153,27 @@ $vt = (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationF
 /// The raw line always carries the GUID (language-independent) plus the
 /// localized display name; both are kept so callers can match on either.
 fn extract_power_name(raw: &str) -> String {
-    let open = raw.rfind('(');
-    let close = raw.rfind(')');
-    match (open, close) {
-        (Some(o), Some(c)) if c > o => raw[o + 1..c].trim().to_string(),
-        _ => "Unknown".into(),
+    // The trailing group is the display name, but the name itself may
+    // contain parentheses ("My Plan (Gaming)"): match the OUTERMOST
+    // trailing group (balanced from the end), never the last '('.
+    let s = raw.trim_end();
+    if !s.ends_with(')') {
+        return "Unknown".into();
     }
+    let mut depth = 0usize;
+    for (i, ch) in s.char_indices().rev() {
+        match ch {
+            ')' => depth += 1,
+            '(' => {
+                depth -= 1;
+                if depth == 0 {
+                    return s[i + 1..s.len() - 1].trim().to_string();
+                }
+            }
+            _ => {}
+        }
+    }
+    "Unknown".into()
 }
 
 /// The scheme GUID from the same powercfg line: `...: <guid>  (Name)`.
@@ -3613,6 +3618,23 @@ mod tests {
             classify_process(Some(1), Some(r"c:\windows\explorer.exe"), win),
             "system"
         );
+        // a path that merely STARTS with the windir text is not inside it
+        assert_eq!(
+            classify_process(Some(1), Some(r"C:\Windows.old\explorer.exe"), win),
+            "app"
+        );
+        assert_eq!(
+            classify_process(Some(1), Some(r"C:\WindowsApps\app.exe"), win),
+            "app"
+        );
+        assert_eq!(
+            classify_process(
+                Some(1),
+                Some(r"C:\Windows\System32\cmd.exe"),
+                r"C:\Windows\"
+            ),
+            "system"
+        );
         // protected processes hide their path: unknown reads as system,
         // never a close suggestion
         assert_eq!(classify_process(Some(1), None, win), "system");
@@ -3826,6 +3848,17 @@ mod tests {
                 "Power Scheme GUID: e72c17b6-94d2-4509-adfc-8f2302229d1a  (High performance)"
             ),
             "High performance"
+        );
+        // a plan name that itself contains parentheses keeps its full name
+        assert_eq!(
+            extract_power_name(
+                "Power Scheme GUID: e72c17b6-94d2-4509-adfc-8f2302229d1a  (My Plan (Gaming))"
+            ),
+            "My Plan (Gaming)"
+        );
+        assert_eq!(
+            extract_power_name("Power Scheme GUID: e72c17b6-94d2-4509-adfc-8f2302229d1a  (Work)"),
+            "Work"
         );
         assert_eq!(extract_power_name("garbage"), "Unknown");
     }

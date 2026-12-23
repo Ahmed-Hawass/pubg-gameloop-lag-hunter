@@ -251,21 +251,29 @@ fn read_gameloop_uninstall_entries(
                 continue;
             }
         };
+        let sub_is_gameloop = sub.to_ascii_lowercase().contains("gameloop");
         let entry = match key.open_subkey_with_flags(&sub, winreg::enums::KEY_READ | view) {
             Ok(entry) => entry,
             Err(error) => {
-                note_registry_error(registry_read_complete, &error);
+                // an unrelated protected/odd entry says nothing about
+                // GameLoop: only a key that names GameLoop itself can make
+                // the installation snapshot incomplete
+                if sub_is_gameloop {
+                    note_registry_error(registry_read_complete, &error);
+                }
                 continue;
             }
         };
         let display_name = match entry.get_value::<String, _>("DisplayName") {
             Ok(name) => name.to_ascii_lowercase(),
             Err(error) => {
-                note_registry_error(registry_read_complete, &error);
+                if sub_is_gameloop {
+                    note_registry_error(registry_read_complete, &error);
+                }
                 String::new()
             }
         };
-        if !sub.to_ascii_lowercase().contains("gameloop") && !display_name.contains("gameloop") {
+        if !game_loop_entry(&sub, &display_name) {
             continue;
         }
         match entry.get_value::<String, _>("InstallLocation") {
@@ -296,6 +304,13 @@ fn note_registry_error(complete: &mut bool, error: &std::io::Error) {
     if !missing_key {
         *complete = false;
     }
+}
+
+/// Is this Uninstall entry a GameLoop one (by key name or display name)?
+/// Both inputs are already lowercased by the caller; pure so the filter
+/// rule is testable without touching the registry.
+fn game_loop_entry(subkey_lower: &str, display_name_lower: &str) -> bool {
+    subkey_lower.contains("gameloop") || display_name_lower.contains("gameloop")
 }
 
 fn display_icon_path(icon: &str) -> Option<PathBuf> {
@@ -853,6 +868,17 @@ mod tests {
             installation_status_with_stock_paths(&incomplete, std::iter::empty()),
             InstallationStatus::Unknown
         );
+    }
+
+    #[test]
+    fn only_gameloop_uninstall_entries_affect_completeness() {
+        // an unrelated protected/odd Uninstall key must not flip the
+        // GameLoop installation verdict to Unknown
+        assert!(!game_loop_entry("someotherprogram", "some other program"));
+        assert!(!game_loop_entry("{guid}", "\\"));
+        assert!(game_loop_entry("gameloop", ""));
+        assert!(game_loop_entry("{guid}", "gameloop"));
+        assert!(game_loop_entry("aow", "gameloop 7"));
     }
 
     #[test]

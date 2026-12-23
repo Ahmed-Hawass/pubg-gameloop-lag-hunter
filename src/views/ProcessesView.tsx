@@ -70,6 +70,9 @@ export function ProcessesView(props: { active: boolean }) {
   /** per-row busy PID (null = idle): one kill at a time, other rows
       stay interactive throughout */
   const [endingPid, setEndingPid] = useState<number | null>(null);
+  /** synchronous kill gate: state lags a tick, so two same-tick confirms
+      must not launch two end-task calls */
+  const endingPidRef = useRef<number | null>(null);
   /** action failure notice on the one modal surface (load failures stay
       EmptyState above; this is only for the end-task attempt itself) */
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -80,7 +83,8 @@ export function ProcessesView(props: { active: boolean }) {
   useModalSignal(confirm !== null || notice !== null);
 
   const runEndTask = async (target: TopProcess) => {
-    if (endingPid !== null) return;
+    if (endingPidRef.current !== null) return;
+    endingPidRef.current = target.pid;
     setEndingPid(target.pid);
     try {
       // the whole group goes: one worker alone never ends the app
@@ -99,6 +103,7 @@ export function ProcessesView(props: { active: boolean }) {
       setConfirm(null);
       setNotice({ title: d.title, body: d.body });
     } finally {
+      endingPidRef.current = null;
       setEndingPid(null);
     }
   };
@@ -223,7 +228,7 @@ export function ProcessesView(props: { active: boolean }) {
           cancelLabel={t.dialog.cancel}
           onConfirm={() => void runEndTask(confirm)}
           onClose={() => {
-            if (endingPid === null) setConfirm(null);
+            if (endingPidRef.current === null) setConfirm(null);
           }}
         />
       ) : null}

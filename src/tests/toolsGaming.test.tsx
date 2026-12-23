@@ -392,4 +392,34 @@ describe("ToolsView gaming switches", () => {
     expect(screen.getByText(en.tweakNeeds1803)).toBeTruthy();
     expect(row.closest(".switch-row")!.querySelector(".switch")).toBeDisabled();
   });
+
+  it("a failed first details read offers Retry, and retry lands the live rows", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    apiMock.tweakStates.mockImplementation(() => {
+      calls += 1;
+      // call 1 is the landing badge, call 2 is the details page read
+      return calls === 2
+        ? Promise.reject("T_DETAILS_FAILED")
+        : Promise.resolve(tweakStates({ game_dvr_enabled: false }));
+    });
+    apiMock.pagefileSettings.mockResolvedValue(pagefileSettings());
+    apiMock.cleanupHistory.mockResolvedValue(cleanupHistory());
+    apiMock.clockHour12.mockResolvedValue(false);
+    render(
+      React.createElement(ToolsView, {
+        active: true,
+        toolOpenId: null,
+        onToolOpened: vi.fn(),
+        showUnsupported: false,
+        onShowUnsupported: vi.fn(),
+      }),
+    );
+    await user.click(screen.getByText(en.toolGamingTweaks));
+    await screen.findByText(en.dialog.unknownErrorBody("T_DETAILS_FAILED"));
+    await user.click(screen.getByText(en.refresh));
+    await screen.findByText(en.tweakDvrTitle);
+    expect(apiMock.tweakStates).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(en.refresh)).toBeNull();
+  });
 });

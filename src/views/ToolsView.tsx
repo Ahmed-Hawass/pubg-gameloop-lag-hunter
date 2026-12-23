@@ -60,6 +60,15 @@ export function ToolsView(props: {
   const storageCardRef = useRef<HTMLButtonElement>(null);
   /** failed-write notice (null = no notice) */
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** sweep scan/clean in flight: Back is pinned so the section stays
+      mounted (never loses the live progress or starts an overlapping op) */
+  const [sweepBusy, setSweepBusy] = useState(false);
+  /** synchronous mirror of sweepBusy for Back clicks in the same tick */
+  const sweepBusyRef = useRef(false);
+  const onSweepBusy = (busy: boolean) => {
+    sweepBusyRef.current = busy;
+    setSweepBusy(busy);
+  };
   /** background-note dialog behind a row's (?) button (null = closed).
       The same unified Dialog as the failed-write notice: one modal surface,
       so the two can never stack (a flip needs a click, impossible behind
@@ -154,6 +163,7 @@ export function ToolsView(props: {
   }, [openCard, returnFocus]);
 
   const goBack = () => {
+    if (openCard === "cleanup" && sweepBusyRef.current) return;
     setReturnFocus(openCard);
     setOpenCard(null);
   };
@@ -186,7 +196,11 @@ export function ToolsView(props: {
     // the title): passed down as the header trail so all four sections
     // share one row shape instead of repeating this button
     const backBtn = (
-      <button className="focus-ring-inset back-btn" onClick={goBack}>
+      <button
+        className="focus-ring-inset back-btn"
+        disabled={openCard === "cleanup" && sweepBusy}
+        onClick={goBack}
+      >
         <ArrowLeft size={16} aria-hidden="true" />
         {t.toolsBack}
       </button>
@@ -217,6 +231,7 @@ export function ToolsView(props: {
             showHint={showHint}
             failNotice={setNotice}
             onCleaningChange={onCleaningChange}
+            onBusyChange={onSweepBusy}
             headerTrail={backBtn}
           />
         ) : (

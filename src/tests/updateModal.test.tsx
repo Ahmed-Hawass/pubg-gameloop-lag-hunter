@@ -4,7 +4,7 @@
 // containing the word is a real failure card).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
@@ -231,5 +231,95 @@ describe("UpdateModal", () => {
     // the first argument is the VERSION, never a copy of the asset URLs:
     // the engine resolves the release itself
     expect(apiMock.downloadUpdate.mock.calls[0][0]).toBe(info.version);
+  });
+
+  it("a same-tick double click on the offer opens one save dialog", async () => {
+    const user = userEvent.setup();
+    let resolveSave!: (v: string | null) => void;
+    vi.mocked(saveDialog).mockReturnValue(
+      new Promise<string | null>((r) => {
+        resolveSave = r;
+      }),
+    );
+    open();
+    const btn = screen.getByText(en.updateDownload).closest("button")!;
+    // two native clicks inside one act: React has not re-rendered yet, so
+    // only the synchronous gate can refuse the second dialog
+    act(() => {
+      btn.click();
+      btn.click();
+    });
+    expect(saveDialog).toHaveBeenCalledOnce();
+    // cancelling the save dialog releases the gate for the next attempt
+    await act(async () => {
+      resolveSave(null);
+    });
+    await waitFor(() => {
+      expect(btn).not.toBeDisabled();
+    });
+    vi.mocked(saveDialog).mockResolvedValue(null);
+    await user.click(btn);
+    await waitFor(() => {
+      expect(saveDialog).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("unmounting before the save dialog resolves never starts a download", async () => {
+    let resolveSave!: (v: string | null) => void;
+    vi.mocked(saveDialog).mockReturnValue(
+      new Promise<string | null>((r) => {
+        resolveSave = r;
+      }),
+    );
+    const { unmount } = open();
+    const btn = screen.getByText(en.updateDownload).closest("button")!;
+    await act(async () => {
+      btn.click();
+    });
+    expect(saveDialog).toHaveBeenCalledOnce();
+    unmount();
+    await act(async () => {
+      resolveSave("C:/dl/app-9.9.9.exe");
+    });
+    expect(apiMock.downloadUpdate).not.toHaveBeenCalled();
+  });
+
+  it("progress and completion after unmount are ignored", async () => {
+    const user = userEvent.setup();
+    vi.mocked(saveDialog).mockResolvedValue("C:/dl/app-9.9.9.exe");
+    let cb!: (ev: { event: string; downloaded: number; total: number }) => void;
+    let resolveDl!: (p: string) => void;
+    apiMock.downloadUpdate.mockImplementation(
+      (_info: unknown, _dest: unknown, callback: typeof cb) => {
+        cb = callback;
+        return new Promise<string>((r) => {
+          resolveDl = r;
+        });
+      },
+    );
+    const { unmount } = open();
+    await user.click(screen.getByText(en.updateDownload));
+    await waitFor(() => {
+      expect(apiMock.downloadUpdate).toHaveBeenCalledOnce();
+    });
+    unmount();
+    expect(apiMock.cancelUpdateDownload).toHaveBeenCalledOnce();
+    expect(() => cb({ event: "progress", downloaded: 50, total: 100 })).not.toThrow();
+    await act(async () => {
+      resolveDl("C:/dl/app-9.9.9.exe");
+    });
+    expect(apiMock.cancelUpdateDownload).toHaveBeenCalledOnce();
+  });
+
+  it("repeated note lines both render without a duplicate-key warning", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      open({ info: { ...info, notes_en: ["same line", "same line"] } });
+      expect(screen.getAllByText("same line")).toHaveLength(2);
+      const joined = spy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(joined).not.toMatch(/Encountered two children|same key/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

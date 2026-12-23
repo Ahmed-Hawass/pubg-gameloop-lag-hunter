@@ -341,33 +341,43 @@ pub fn english_counters_work() -> bool {
         2 => return false,
         _ => {}
     }
-    let ok = {
-        let out = output_tracked(
-            Command::new(super::system::system32_exe("typeperf.exe"))
-                .args([
-                    COUNTER_PATHS[0],
-                    "-si",
-                    "1",
-                    "-sc",
-                    "1", // one sample then exit
-                ])
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .creation_flags(NO_WINDOW),
-            Duration::from_secs(5),
-        );
-        match out {
-            Ok(o) => {
-                // exit 0 = the path resolved; nonzero = "cannot find counter"
-                o.status.success()
-            }
-            Err(_) => false,
-        }
+    let probed = match output_tracked(
+        Command::new(super::system::system32_exe("typeperf.exe"))
+            .args([
+                COUNTER_PATHS[0],
+                "-si",
+                "1",
+                "-sc",
+                "1", // one sample then exit
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(NO_WINDOW),
+        Duration::from_secs(5),
+    ) {
+        Ok(o) => Some(o.status.success()),
+        // typeperf missing, failed to start, or timed out: that says
+        // nothing about localized counter names. Leave the probe
+        // uncached and let the native path log its own failure as
+        // before (treat as "English works" for this call only).
+        Err(_) => None,
     };
-    // if typeperf itself is missing entirely, treat as "English works" -
-    // the spawn_typeperf path will log its own failure as before.
-    ANSWER.store(if ok { 1 } else { 2 }, Ordering::Relaxed);
-    ok
+    let (answer, cache) = counter_probe_answer(probed);
+    if let Some(ok) = cache {
+        ANSWER.store(if ok { 1 } else { 2 }, Ordering::Relaxed);
+    }
+    answer
+}
+
+/// Pure decision for the one-shot counter probe: `Some(ok)` is a real
+/// probe answer (cacheable either way); `None` is a transient/absent
+/// tool failure that must NOT be remembered as "English counters don't
+/// work" - it assumes the native path for this call and caches nothing.
+fn counter_probe_answer(probed: Option<bool>) -> (bool, Option<bool>) {
+    match probed {
+        Some(ok) => (ok, Some(ok)),
+        None => (true, None),
+    }
 }
 
 /// Spawns `typeperf` and calls `emit` with each parsed Sample (CPU/RAM/disk part).
@@ -1498,6 +1508,16 @@ mod tests {
             elapsed < Duration::from_secs(20),
             "the timeout must actually bound the call (took {elapsed:?})"
         );
+    }
+
+    /// The one-shot English-counter probe must cache only a real answer
+    /// from typeperf: a spawn failure/timeout is transient and must not
+    /// lock the app onto the slow PDH fallback for the whole run.
+    #[test]
+    fn counter_probe_caches_only_real_answers() {
+        assert_eq!(counter_probe_answer(Some(true)), (true, Some(true)));
+        assert_eq!(counter_probe_answer(Some(false)), (false, Some(false)));
+        assert_eq!(counter_probe_answer(None), (true, None));
     }
 
     /// A grandchild that inherits the pipe keeps the write end open after

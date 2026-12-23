@@ -40,6 +40,9 @@ export function UpdateModal(props: {
   // opened a second dialog and raced two downloads)
   const [phase, setPhase] = useState<Phase>({ kind: "offer" });
   const [offerBusy, setOfferBusy] = useState(false);
+  /** synchronous offer gate: state lags a tick, a same-tick double click
+      must never open two save dialogs */
+  const offerBusyRef = useRef(false);
   // a failed SIDE action (open the notes link, open the download folder)
   // explains itself ON this modal: a second dialog would be two modal
   // surfaces at once, and a silent no-op looks like a broken button.
@@ -160,8 +163,9 @@ export function UpdateModal(props: {
   // change, and the old phase-based check cancelled a download that had
   // just finished successfully.
   useEffect(() => {
+    closedRef.current = false;
     return () => {
-      if (closedRef.current) return; // an explicit close already cancelled
+      closedRef.current = true;
       // a download in flight when the modal vanished without a click:
       // the engine's cancel is idempotent, so calling it whenever a
       // download was still running is safe (no download = no-op)
@@ -178,7 +182,8 @@ export function UpdateModal(props: {
     // race two downloads. The engine refuses the second registration, but
     // the UI must not even try (the same busy pattern every other button
     // in the app uses).
-    if (offerBusy) return;
+    if (offerBusyRef.current) return;
+    offerBusyRef.current = true;
     setOfferBusy(true);
     try {
       // the Windows save dialog (official plugin, through the bridge): the
@@ -196,6 +201,7 @@ export function UpdateModal(props: {
       setPhase({ kind: "downloading", pct: 0, mb: formatSweepBytes(0) });
       downloadingRef.current = true;
       const finalPath = await api.downloadUpdate(info.version, dest, (ev) => {
+        if (closedRef.current) return;
         if (ev.event === "progress") {
           const pct = ev.total > 0 ? Math.round((ev.downloaded / ev.total) * 100) : 0;
           setPhase({
@@ -207,6 +213,7 @@ export function UpdateModal(props: {
         // done/failed also arrive via the command's own return - handled below
       });
       downloadingRef.current = false;
+      if (closedRef.current) return;
       setPhase({ kind: "done", path: finalPath });
     } catch (e) {
       downloadingRef.current = false;
@@ -226,7 +233,8 @@ export function UpdateModal(props: {
       // once a phase transition happened (downloading/done/failed) the
       // button is gone anyway - only a cancelled save dialog lands back on
       // the offer, and it re-opens the gate here
-      setOfferBusy(false);
+      offerBusyRef.current = false;
+      if (!closedRef.current) setOfferBusy(false);
     }
   };
 
@@ -238,6 +246,7 @@ export function UpdateModal(props: {
 
   /** a side action failed: say so on this modal, in the app's language */
   const sideActionFailed = (e: unknown) => {
+    if (closedRef.current) return;
     const raw = typeof e === "string" ? e : String(e);
     setActionError(
       errorDialog(raw, t.errors, {
@@ -284,8 +293,8 @@ export function UpdateModal(props: {
         {/* bullets are engine-bounded plain text from notes.json - never HTML */}
         {notes.length > 0 ? (
           <ul className="um-notes">
-            {notes.map((line) => (
-              <li key={line}>{line}</li>
+            {notes.map((line, i) => (
+              <li key={`${i}:${line}`}>{line}</li>
             ))}
           </ul>
         ) : (
