@@ -1,15 +1,15 @@
 {
-  "version": "2.0.3",
+  "version": "2.0.4",
   "en": [
-    "The window no longer freezes for a few seconds while a scan is running.",
-    "The app no longer shows a blank window after an unexpected error.",
-    "The update you download is now always the one the project published.",
-    "The Arabic interface now reads consistently, including the counts past ten."
+    "GameLoop in a custom folder is now recognized, never reported as missing.",
+    "Stopping a scan stops right away instead of waiting while the report saves.",
+    "The System page shows device details right away while storage is still checked.",
+    "A stuck PowerShell profile or child process no longer freezes startup or checks."
   ],
   "ar": [
-    "لم تعد النافذة تتجمّد لبضع ثوانٍ أثناء الفحص.",
-    "التطبيق لا يعرض نافذة فارغة بعد خطأ غير متوقع.",
-    "التحديث الذي تحفظه هو دائماً المنشور من المشروع.",
-    "الواجهة العربية متسقة الآن، بما فيها العدّ بعد العشرة."
+    "يتعرّف التطبيق الآن على GameLoop المثبّت في مجلد مخصّص بدل الإبلاغ عن أنه غير مثبّت.",
+    "إيقاف الفحص يستجيب فورًا بدل الانتظار خلف حفظ التقرير وحساب النتيجة.",
+    "تعرض صفحة النظام بيانات الجهاز فورًا بينما يستمر فحص التخزين في الخلفية.",
+    "ملف تعريف PowerShell العالق أو عمليته الفرعية لم يعد يجمّد بدء التطبيق أو فحوص النظام."
   ]
 }
