@@ -93,7 +93,7 @@ Download `pubg-gameloop-lag-hunter-<version>.exe` from the [Releases](https://gi
 For example:
 
 ```text
-pubg-gameloop-lag-hunter-2.0.3.exe
+pubg-gameloop-lag-hunter-2.0.4.exe
 ```
 
 **No installer. No setup.**

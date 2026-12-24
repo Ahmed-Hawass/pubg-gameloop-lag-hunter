@@ -2558,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "pubg-gameloop-lag-hunter"
-version = "2.0.3"
+version = "2.0.4"
 dependencies = [
  "ctrlc",
  "png",
