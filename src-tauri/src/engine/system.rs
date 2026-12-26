@@ -1644,6 +1644,14 @@ extern "system" {
     ) -> i32;
 }
 
+/// The shared WebView2 runtime is OS-owned on every Windows 10/11 (Office,
+/// Search, widgets, WebViews): never a displayed row (ending it would wound
+/// the hosts, ours included). Case-insensitive on the `.exe` suffix: real
+/// images can arrive as `MSEDGEWEBVIEW2.EXE`.
+fn is_shared_webview_runtime(name: &str) -> bool {
+    super::sampler::strip_exe_suffix(name).eq_ignore_ascii_case("msedgewebview2")
+}
+
 pub fn query_top_processes() -> Result<TopProcesses, String> {
     // Fully native: one Toolhelp pass plus one limited handle per PID.
     // No PowerShell spawn per poll (the old one-second-plus cost center,
@@ -1677,11 +1685,7 @@ pub fn query_top_processes() -> Result<TopProcesses, String> {
         // the shared WebView2 runtime is OS-owned on every Windows
         // 10/11 (Office, Search, widgets, WebViews): never a displayed
         // row (ending it would wound the hosts, ours included)
-        if raw
-            .name
-            .trim_end_matches(".exe")
-            .eq_ignore_ascii_case("msedgewebview2")
-        {
+        if is_shared_webview_runtime(&raw.name) {
             continue;
         }
         // membership is every app group, idle or not: a quiet browser
@@ -1958,16 +1962,46 @@ pub(crate) fn hvci_state(
     (row, off, pending)
 }
 
-/// Live DWORD read from a registry subkey under a given root, as bool-ish
+/// Parse a decimal registry number stored as text. Control Panel\Mouse
+/// keeps MouseSpeed/Threshold1/Threshold2 as REG_SZ decimal strings
+/// ("0", "6", "10"), not DWORDs; surrounding whitespace is tolerated, any
+/// other shape is not a number.
+pub(crate) fn parse_reg_number_text(raw: &str) -> Option<u32> {
+    let text = raw.trim();
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok()
+}
+
+/// Decode a registry value as a number, accepting BOTH real DWORDs and
+/// decimal text: Windows uses DWORDs for most tweaks but stores the mouse
+/// values as REG_SZ. Wrong types and malformed text read as None.
+pub(crate) fn reg_value_as_u32(raw: &winreg::RegValue) -> Option<u32> {
+    use winreg::enums::{REG_DWORD, REG_DWORD_BIG_ENDIAN, REG_EXPAND_SZ, REG_SZ};
+    use winreg::types::FromRegValue;
+    match raw.vtype {
+        REG_DWORD | REG_DWORD_BIG_ENDIAN => u32::from_reg_value(raw).ok(),
+        REG_SZ | REG_EXPAND_SZ => {
+            let text = String::from_reg_value(raw).ok()?;
+            parse_reg_number_text(&text)
+        }
+        _ => None,
+    }
+}
+
+/// Live numeric read from a registry subkey under a given root, as bool-ish
 /// tri-state: Some(value) / None (value missing) - key-open errors also read
 /// as None for CHECKS (a probe failure must never fire a false warning;
 /// `tweaks.rs` keeps the stricter Err contract for writes).
+/// Accepts both DWORD and decimal REG_SZ values (see reg_value_as_u32).
 /// Architecture rule: registry access is winreg, in-process - never a
 /// PowerShell script line.
 fn reg_dword(root: winreg::HKEY, subkey: &str, name: &str) -> Option<u32> {
     let hk = winreg::RegKey::predef(root);
     let key = hk.open_subkey(subkey).ok()?;
-    key.get_value::<u32, _>(name).ok()
+    let raw = key.get_raw_value(name).ok()?;
+    reg_value_as_u32(&raw)
 }
 
 /// Live string read from a registry subkey - same fail-soft contract as
@@ -3400,6 +3434,16 @@ mod tests {
     }
 
     #[test]
+    fn shared_webview_runtime_is_hidden_in_any_case() {
+        assert!(is_shared_webview_runtime("msedgewebview2.exe"));
+        assert!(is_shared_webview_runtime("MSEDGEWEBVIEW2.EXE"));
+        assert!(is_shared_webview_runtime("MsEdgeWebView2.Exe"));
+        assert!(is_shared_webview_runtime("msedgewebview2"));
+        assert!(!is_shared_webview_runtime("msedgewebview2helper.exe"));
+        assert!(!is_shared_webview_runtime("chrome.exe"));
+    }
+
+    #[test]
     fn recommended_pagefile_is_half_to_one_and_a_half_ram() {
         // the worked example behind the UI line (32 GB installs read
         // 16,384–49,152 MB next to the inputs)
@@ -4337,6 +4381,36 @@ mod tests {
         assert!(!mouse_accel_off(None, None, None));
         assert!(!mouse_accel_off(Some(0), Some(0), Some(6)));
         assert!(!mouse_accel_off(Some(1), Some(6), Some(10)));
+    }
+
+    #[test]
+    fn mouse_mode_registry_values_read_as_numbers_from_both_types() {
+        use winreg::enums::{REG_BINARY, REG_DWORD, REG_SZ};
+        use winreg::RegValue;
+        let dword = RegValue {
+            bytes: 0u32.to_ne_bytes().to_vec(),
+            vtype: REG_DWORD,
+        };
+        let text = RegValue {
+            bytes: [b'0' as u16, 0u16]
+                .iter()
+                .flat_map(|w| w.to_ne_bytes())
+                .collect(),
+            vtype: REG_SZ,
+        };
+        assert_eq!(reg_value_as_u32(&dword), Some(0));
+        assert_eq!(reg_value_as_u32(&text), Some(0));
+        assert_eq!(parse_reg_number_text(" 10 "), Some(10));
+        assert_eq!(parse_reg_number_text("1"), Some(1));
+        assert_eq!(parse_reg_number_text(""), None);
+        assert_eq!(parse_reg_number_text("-1"), None);
+        assert_eq!(parse_reg_number_text("1.5"), None);
+        assert_eq!(parse_reg_number_text("abc"), None);
+        let binary = RegValue {
+            bytes: vec![0, 0, 0, 0],
+            vtype: REG_BINARY,
+        };
+        assert_eq!(reg_value_as_u32(&binary), None);
     }
 
     #[test]

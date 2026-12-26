@@ -37,12 +37,15 @@ fn logs_dir() -> PathBuf {
     super::storage::app_dir().join("logs")
 }
 
-fn log_path_in(dir: &Path) -> PathBuf {
+fn log_path_for_date(dir: &Path, iso: &str) -> PathBuf {
     // one file per day: laghunter-2026-08-31.log
-    let iso = sampler::iso_now(); // 2026-08-31T...
-                                  // never slice blindly: a malformed clock must not panic the logger itself
+    // never slice blindly: a malformed clock must not panic the logger itself
     let date = iso.get(0..10).unwrap_or("unknown");
     dir.join(format!("laghunter-{date}.log"))
+}
+
+fn log_path_in(dir: &Path) -> PathBuf {
+    log_path_for_date(dir, &sampler::iso_now())
 }
 
 fn log_path() -> PathBuf {
@@ -59,20 +62,18 @@ fn write_line_to(dir: &Path, level: &str, msg: &str) {
     // The stamp is taken BEFORE the lock: it reads the OS time zone, and
     // that read can spawn PowerShell when its cache expired. Holding the
     // log lock across an external process would freeze every other writer
-    // for the length of that spawn.
+    // for the length of that spawn. The daily file path derives from THAT
+    // same stamp, so nothing under the lock reads the clock again.
     let iso = sampler::iso_now();
     let clock = iso.get(11..23).unwrap_or(&iso).to_string();
+    let path = log_path_for_date(dir, &iso);
     let msg = sanitize_line(msg);
     let _guard = LOG_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let _ = fs::create_dir_all(dir);
-    if level != "WARN" && level != "ERROR" && file_too_big(dir) {
+    if level != "WARN" && level != "ERROR" && file_too_big(&path) {
         return;
     }
-    if let Ok(mut f) = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path_in(dir))
-    {
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "{clock} [{level}] {msg}");
     }
 }
@@ -80,8 +81,8 @@ fn write_line_to(dir: &Path, level: &str, msg: &str) {
 /// True when today's file already hit the size cap. Missing/unreadable
 /// reads as room left (fail-open: logging must never silence itself on
 /// a metadata error).
-fn file_too_big(dir: &Path) -> bool {
-    fs::metadata(log_path_in(dir))
+fn file_too_big(path: &Path) -> bool {
+    fs::metadata(path)
         .map(|m| m.len() >= MAX_LOG_FILE_BYTES)
         .unwrap_or(false)
 }
@@ -323,6 +324,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn log_path_date_comes_from_the_supplied_stamp() {
+        let p = log_path_for_date(Path::new("logs"), "2026-08-31T23:59:59.000Z");
+        assert_eq!(p, Path::new("logs").join("laghunter-2026-08-31.log"));
+        let bad = log_path_for_date(Path::new("logs"), "bad");
+        assert_eq!(bad, Path::new("logs").join("laghunter-unknown.log"));
+    }
+
     /// One message, one line: the frontend owns this text, and a raw
     /// newline would let it FORGE a log line.
     #[test]
@@ -376,7 +385,10 @@ mod tests {
         for _ in 0..(6 * 1024) {
             write_line_to(&dir, "INFO", &filler);
         }
-        assert!(file_too_big(&dir), "test must actually fill past the cap");
+        assert!(
+            file_too_big(&only_log_file(&dir)),
+            "test must actually fill past the cap"
+        );
         write_line_to(&dir, "INFO", "routine after cap");
         write_line_to(&dir, "WARN", "warning after cap");
         let body = fs::read_to_string(only_log_file(&dir)).expect("test log must be readable");

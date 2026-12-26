@@ -193,7 +193,7 @@ fn usage() -> &'static str {
      laghunter --help | --version\n\
      \n\
      Flags (scan): --quiet (verdict only), --no-color\n\
-     Exit codes: 0 healthy, 1 usage/start failure, 2 engine broken.\n\
+     Exit codes: 0 healthy, 1 usage/start failure, 2 engine broken or report not saved.\n\
      The game must be running inside GameLoop first."
 }
 
@@ -259,9 +259,16 @@ fn cmd_sessions() -> i32 {
 
 // ---- report printing (human sections, or stable JSON for scripts) ----
 
+/// `report latest` resolves through the same visible list the sessions
+/// command shows (newest first): hidden fresh partial folders and
+/// in-flight writers never become the "latest report".
+fn latest_session_id(entries: &[storage::SessionEntry]) -> Option<String> {
+    entries.first().map(|e| e.id.clone())
+}
+
 fn cmd_report(id: &str, json: bool) -> i32 {
     let resolved = if id.eq_ignore_ascii_case("latest") {
-        match storage::list_sessions().pop() {
+        match latest_session_id(&storage::session_entries(None)) {
             Some(last) => last,
             None => {
                 eprintln!("No sessions yet. Run: laghunter scan");
@@ -419,7 +426,7 @@ fn cmd_scan(minutes: u64, quiet: bool, no_color: bool) -> i32 {
         }
     }
 
-    match eng.stop() {
+    let stop_failed = match eng.stop() {
         Ok(report) => {
             if !quiet {
                 println!(
@@ -427,10 +434,14 @@ fn cmd_scan(minutes: u64, quiet: bool, no_color: bool) -> i32 {
                     report.as_deref().unwrap_or("(no report file)")
                 );
             }
+            false
         }
-        Err(e) => eprintln!("stop failed: {e}"),
-    }
-    if !quiet {
+        Err(e) => {
+            eprintln!("stop failed: {e}");
+            true
+        }
+    };
+    if !quiet && !stop_failed {
         match eng.stop_reason() {
             Some(lag_hunter_lib::engine::types::StopReason::GameLoopClosed) => {
                 println!("ended early: the game closed mid-scan - report saved");
@@ -443,25 +454,39 @@ fn cmd_scan(minutes: u64, quiet: bool, no_color: bool) -> i32 {
     }
     let final_ui = eng.last_ui();
     let samples = final_ui.as_ref().map(|u| u.samples_count).unwrap_or(0);
-    let outcome = if samples > 0 {
-        let line = format!(
-            "done: {samples} samples, {} lag spike(s)",
-            final_ui.as_ref().map(|u| u.lag_count).unwrap_or(0)
-        );
-        println!("{}", paint(&line, "32;1", color));
-        0
-    } else {
-        eprintln!(
-            "{}",
-            paint(
-                "no samples flowed - see %LOCALAPPDATA%\\LagHunter\\logs",
-                "31;1",
-                color
-            )
-        );
+    let code = scan_exit_code(samples, stop_failed);
+    if !stop_failed {
+        if samples > 0 {
+            let line = scan_done_line(samples, final_ui.as_ref().map(|u| u.lag_count).unwrap_or(0));
+            println!("{}", paint(&line, "32;1", color));
+        } else {
+            eprintln!(
+                "{}",
+                paint(
+                    "no samples flowed - see %LOCALAPPDATA%\\LagHunter\\logs",
+                    "31;1",
+                    color
+                )
+            );
+        }
+    }
+    code
+}
+
+/// Final CLI exit code: 0 only for a completed scan whose report saved;
+/// a failed stop/save or zero samples is the engine-broken code (2).
+fn scan_exit_code(samples: u64, stop_failed: bool) -> i32 {
+    if stop_failed || samples == 0 {
         2
-    };
-    outcome
+    } else {
+        0
+    }
+}
+
+/// Final verdict line: `lag_count` after stop is sustained lag seconds
+/// from the finalized verdict, not a count of spike events.
+fn scan_done_line(samples: u64, lag_secs: u32) -> String {
+    format!("done: {samples} samples, {lag_secs}s of lag")
 }
 
 fn main() {
@@ -597,5 +622,35 @@ mod tests {
         assert!(!is_live_marker(true, 3600)); // old partial = crashed, not live
         assert!(!is_live_marker(false, 5)); // finished report, fresh or not
         assert!(!is_live_marker(false, 3600));
+    }
+
+    #[test]
+    fn latest_report_uses_the_visible_newest_entry() {
+        let mk = |id: &str| storage::SessionEntry {
+            id: id.into(),
+            date: "2026-08-31 00:19".into(),
+            duration_sec: 5,
+            samples: 1,
+            lag_spikes: 0,
+            outcome: "clean".into(),
+        };
+        let entries = vec![
+            mk("session-2026-08-31_001952"),
+            mk("session-2026-08-30_001952"),
+        ];
+        assert_eq!(
+            latest_session_id(&entries).as_deref(),
+            Some("session-2026-08-31_001952")
+        );
+        assert_eq!(latest_session_id(&[]), None);
+    }
+
+    #[test]
+    fn scan_exit_code_marks_save_failure_and_no_samples() {
+        assert_eq!(scan_exit_code(10, false), 0);
+        assert_eq!(scan_exit_code(10, true), 2);
+        assert_eq!(scan_exit_code(0, false), 2);
+        assert_eq!(scan_exit_code(0, true), 2);
+        assert_eq!(scan_done_line(600, 3), "done: 600 samples, 3s of lag");
     }
 }

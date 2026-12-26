@@ -26,11 +26,10 @@ import { SettingsView } from "./views/SettingsView";
 import { WelcomeView } from "./views/WelcomeView";
 import { api, isWindowVisible, logFrontendError, logFrontendInfo, onEngineState, onTrayExit, onTrayQuickScan, quitApp, revealWindow, setTrayActive, setTrayTooltip, showMainWindow, syncTrayLabels, type GameLoopInstallationStatus, type StatusPayload, type UpdateInfo } from "./bridge";
 import {
-  hasLiveResult,
   quickScanIntent,
   scanPercent,
-  trayPercentToPush,
-  TOOLTIP_STEP_PCT,
+  stepScanPercent,
+  trayTooltipState,
 } from "./tray";
 import { useLang } from "./i18n";
 import { errorDialog } from "./errors";
@@ -610,8 +609,7 @@ export default function App() {
   const trayScanLabel = (() => {
     const pct = scanPercent(effectiveStatus);
     if (pct === null) return t.trayQuickScan;
-    const step = pct === 100 ? 100 : Math.floor(pct / TOOLTIP_STEP_PCT) * TOOLTIP_STEP_PCT;
-    return t.trayStopScan(step);
+    return t.trayStopScan(stepScanPercent(pct));
   })();
   useEffect(() => {
     void syncTrayLabels({
@@ -629,25 +627,21 @@ export default function App() {
     void setTrayActive(trayBusy).catch(() => {});
   }, [trayBusy]);
 
-  // Live tooltip: the scan percent while running, a done line while a
-  // verdict waits unread, the app name otherwise. Throttled by
-  // trayPercentToPush (a push per state tick is an IPC flood), and the exact
-  // text is never pushed twice in a row (idle, done, and each percent step
-  // are distinct strings, so comparing text covers language switches and
-  // idle-to-done turns with no extra bookkeeping).
-  const trayLastSentRef = useRef<number | null>(null);
+  // Live tooltip: the scan percent while measuring, a done line while a
+  // verdict waits unread, the app name otherwise. Steps are throttled by
+  // trayTooltipState (a push per state tick is an IPC flood), and the exact
+  // text is compared with the last one pushed: an unchanged step never
+  // repeats, while a language switch or idle-to-done turn always lands.
   const trayLastTextRef = useRef<string | null>(null);
   useEffect(() => {
-    const next = trayPercentToPush(effectiveStatus, trayLastSentRef.current);
-    if (next === null) return;
+    const state = trayTooltipState(effectiveStatus, dismissedSession);
     const text =
-      next === 0
-        ? hasLiveResult(effectiveStatus, dismissedSession)
+      state.kind === "scanning"
+        ? t.trayTooltipScanning(state.percent)
+        : state.kind === "done"
           ? t.trayTooltipDone
-          : t.trayTooltipIdle
-        : t.trayTooltipScanning(next);
+          : t.trayTooltipIdle;
     if (text === trayLastTextRef.current) return;
-    trayLastSentRef.current = next;
     trayLastTextRef.current = text;
     void setTrayTooltip(text).catch(() => {});
   }, [effectiveStatus, dismissedSession, t]);

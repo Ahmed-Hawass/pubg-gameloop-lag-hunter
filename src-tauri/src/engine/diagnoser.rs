@@ -177,34 +177,62 @@ fn diagnoses_from(events: &[EngineEvent], now_iso: &str) -> Vec<Diagnosis> {
             Phase::Instant => {}
         }
     }
-    let still_open = |ev: &EngineEvent, ev_ms: i64| -> bool {
+    // oldest moment that still contributes evidence to the live cards
+    let live_cutoff = now_ms.saturating_sub(LIVE_WINDOW_MS);
+    let open_since = |kind: &str| -> Option<i64> {
+        let start = latest_start_by_kind.get(kind).copied()?;
+        let end = last_end_by_kind.get(kind).copied().unwrap_or(i64::MIN);
         // numeric >=, not string >: two events inside the same millisecond
         // (a zero-duration condition closed in one tick's batch) must pair
         // as closed - the strict string compare left the Start "open"
         // forever. iso_ms values are also immune to the DST fall-back
         // window where lexicographic ISO ordering lies.
-        ev.phase == Phase::Start
-            && latest_start_by_kind.get(ev.kind.as_str()).copied() == Some(ev_ms)
-            && last_end_by_kind
-                .get(ev.kind.as_str())
-                .copied()
-                .unwrap_or(i64::MIN)
-                < ev_ms
+        (end < start).then_some(start)
     };
-    // window envelopes: for each Start, the first End at/after it (the
-    // events arrive in order, so a binary search over the sorted End list
-    // finds it; an open window ends at None = extends to now)
+    let still_open = |ev: &EngineEvent, ev_ms: i64| -> bool {
+        ev.phase == Phase::Start && open_since(&ev.kind) == Some(ev_ms)
+    };
+    // window envelopes: for each Start, the next unused End at/after it
+    // (an open window ends at None = extends to now). Starts/ends are
+    // sorted and each End is consumed once so overlapping/malformed batches
+    // cannot pair two starts with the same end.
     let windows = |starts: &[i64], ends: &[i64]| -> Vec<(i64, Option<i64>)> {
+        let mut starts = starts.to_vec();
+        let mut ends = ends.to_vec();
+        starts.sort_unstable();
+        ends.sort_unstable();
+        let mut used = vec![false; ends.len()];
         starts
             .iter()
             .map(|&s| {
-                let end = ends.iter().find(|&&e| e >= s).copied();
+                let end = (0..ends.len())
+                    .find(|&i| !used[i] && ends[i] >= s)
+                    .map(|i| {
+                        used[i] = true;
+                        ends[i]
+                    });
                 (s, end)
             })
             .collect()
     };
-    let wake_windows = windows(&wake_starts, &wake_ends);
-    let churn_windows = windows(&churn_starts, &churn_ends);
+    // A correlation window that ended before the live window cannot
+    // evidence a card rendered now: an old wake (with its own old cliff)
+    // must never confirm a brand-new wake that has not stuttered yet.
+    let live_windows = |ws: Vec<(i64, Option<i64>)>| -> Vec<(i64, Option<i64>)> {
+        ws.into_iter()
+            .filter(|(s, end)| *s <= now_ms && end.map(|e| e >= live_cutoff).unwrap_or(true))
+            .collect()
+    };
+    // Only the NEWEST live window can confirm the card: the card is alive
+    // because of the current/latest condition, so a cliff inside an earlier
+    // window (even one still in the live window) explains nothing about the
+    // fresh wake/churn that has not stuttered on its own yet.
+    let wake_window = live_windows(windows(&wake_starts, &wake_ends))
+        .last()
+        .copied();
+    let churn_window = live_windows(windows(&churn_starts, &churn_ends))
+        .last()
+        .copied();
 
     // pass 1: group events into root-cause buckets with duration evidence
     // bucket → (total_sustained_ms, last_seen_ms, worst_sev)
@@ -225,7 +253,17 @@ fn diagnoses_from(events: &[EngineEvent], now_iso: &str) -> Vec<Diagnosis> {
         // ongoing - Overall stayed "lag" with no explanatory card at all.
         // The open/closed pairing below resolves this Start when its End
         // arrives (Ends are never skipped, whatever their age).
-        if now_ms.saturating_sub(ev_ms) > LIVE_WINDOW_MS && !still_open(ev, ev_ms) {
+        // A crit escalation of a STILL-OPEN condition is rescuing evidence
+        // too: the detector emits it once (Instant), so after the live
+        // window ages it out the open Start kept the card alive at its
+        // original severity (warn -> medium card forever after 5 minutes).
+        let escalation_of_open = ev.phase == Phase::Instant
+            && ev.severity == Severity::Crit
+            && open_since(&ev.kind).is_some_and(|s| ev_ms >= s);
+        if now_ms.saturating_sub(ev_ms) > LIVE_WINDOW_MS
+            && !still_open(ev, ev_ms)
+            && !escalation_of_open
+        {
             continue; // outside the live window
         }
         let key = key_for(ev);
@@ -279,6 +317,9 @@ fn diagnoses_from(events: &[EngineEvent], now_iso: &str) -> Vec<Diagnosis> {
     // it falls inside THAT wake's [start, end] envelope (an open wake
     // extends to now). The envelopes come from the single-pass index
     // above, not a nested scan per cliff.
+    let in_window = |window: Option<(i64, Option<i64>)>, ev_ms: i64| -> bool {
+        window.is_some_and(|(start, end)| ev_ms >= start && end.map(|t| ev_ms <= t).unwrap_or(true))
+    };
     let stall_evidence = events.iter().any(|e| {
         if !e.kind.starts_with("gpu_activity_cliff") {
             return false;
@@ -289,11 +330,9 @@ fn diagnoses_from(events: &[EngineEvent], now_iso: &str) -> Vec<Diagnosis> {
         if now_ms.saturating_sub(ev_ms) > CORRELATION_WINDOW_MS {
             return false; // too old to matter
         }
-        // the cliff must fall inside a wake window: an earlier collapse
-        // explains nothing about a later wake (open wake runs to now)
-        wake_windows
-            .iter()
-            .any(|&(start, end)| ev_ms >= start && end.map(|t| ev_ms <= t).unwrap_or(true))
+        // the cliff must fall inside the latest wake window: an earlier
+        // collapse explains nothing about a later wake (open wake runs to now)
+        in_window(wake_window, ev_ms)
     });
     // PAGING CORRELATION: a churn card must be backed by a cliff that fell
     // INSIDE a churn window (same direction as the wake rule: the evidence
@@ -311,9 +350,7 @@ fn diagnoses_from(events: &[EngineEvent], now_iso: &str) -> Vec<Diagnosis> {
         if now_ms.saturating_sub(ev_ms) > CORRELATION_WINDOW_MS {
             return false; // too old to matter
         }
-        churn_windows
-            .iter()
-            .any(|&(start, end)| ev_ms >= start && end.map(|t| ev_ms <= t).unwrap_or(true))
+        in_window(churn_window, ev_ms)
     });
     for (key, (sustained_ms, _last, raw_sev)) in &buckets {
         if *sustained_ms < 3000 {
@@ -431,8 +468,18 @@ pub fn final_verdict(events: &[EngineEvent], now_iso: &str) -> (Vec<Diagnosis>, 
         "medium" => 1,
         _ => 2,
     };
+    // order by the FINAL card severity (crit promoted to high, else the
+    // dictionary's default), never the raw event severity: a warn-only
+    // disk event is a high disk_wait card and must outrank a medium card.
+    let card_severity = |key: &str| -> &'static str {
+        if worst_sev.get(key).copied().unwrap_or("") == "crit" {
+            "high"
+        } else {
+            diagnosis_copy(key).map(|c| c.4).unwrap_or("low")
+        }
+    };
     let mut keys = seen_order;
-    keys.sort_by_key(|k| order(worst_sev.get(k).copied().unwrap_or("")));
+    keys.sort_by_key(|k| order(card_severity(k)));
     let total_ms: i64 = keys
         .iter()
         .map(|k| sustained_ms.get(k).copied().unwrap_or(0))
@@ -785,6 +832,210 @@ mod tests {
         assert_eq!(cards[1].key, "disk_wait");
         // cpu 2+1s, disk 3s + 1 crit instant + 3 fault instants
         assert_eq!(secs, 10, "headline seconds from the same evidence");
+    }
+
+    #[test]
+    fn final_verdict_orders_by_card_severity_not_raw_event_severity() {
+        // paging_churn is a MEDIUM card from a warn event, disk_wait is a
+        // HIGH card from a warn event too: raw severity ties, but the
+        // final card order must follow the severity the reader sees.
+        let events = vec![
+            ev(
+                "paging_churn",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:00:00.000Z",
+                None,
+            ),
+            ev(
+                "paging_churn",
+                Phase::End,
+                Severity::Ok,
+                "2026-08-31T05:00:05.000Z",
+                Some(5.0),
+            ),
+            ev(
+                "disk_queue",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:00:00.000Z",
+                None,
+            ),
+            ev(
+                "disk_queue",
+                Phase::End,
+                Severity::Ok,
+                "2026-08-31T05:00:05.000Z",
+                Some(5.0),
+            ),
+        ];
+        let (cards, _) = final_verdict(&events, "2026-08-31T05:00:06.000Z");
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].key, "disk_wait");
+        assert_eq!(cards[0].severity, "high");
+        assert_eq!(cards[1].key, "paging_churn");
+        assert_eq!(cards[1].severity, "medium");
+    }
+
+    #[test]
+    fn old_wake_cliff_cannot_confirm_a_fresh_wake_card() {
+        // wake #1 ended long enough ago to fall out of the live window;
+        // its cliff is still inside the 15-minute correlation horizon.
+        // wake #2 has no stutter of its own and must NOT inherit wake #1's
+        // evidence through the global "any window" scan.
+        let events = vec![
+            ev(
+                "gpu_mem_idle",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:00:00.000Z",
+                None,
+            ),
+            ev(
+                "gpu_activity_cliff",
+                Phase::Instant,
+                Severity::Crit,
+                "2026-08-31T05:00:10.000Z",
+                None,
+            ),
+            ev(
+                "gpu_mem_idle",
+                Phase::End,
+                Severity::Ok,
+                "2026-08-31T05:00:20.000Z",
+                Some(20.0),
+            ),
+            ev(
+                "gpu_mem_idle",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:06:00.000Z",
+                None,
+            ),
+        ];
+        let now = "2026-08-31T05:06:10.000Z";
+        let d = diagnoses_from(&events, now);
+        assert!(
+            !d.iter().any(|x| x.key == "gpu_wake"),
+            "an old wake window's cliff must not confirm a fresh wake"
+        );
+    }
+
+    #[test]
+    fn earlier_live_wake_cliff_cannot_confirm_a_fresh_wake() {
+        // both wakes are still inside the 5-minute live window, so the
+        // old live-window filter alone kept wake #1's cliff eligible and
+        // confirmed wake #2 through the any-window scan. Only the latest
+        // wake window may confirm the card: wake #2 has no cliff of its own.
+        let events = vec![
+            ev(
+                "gpu_mem_idle",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:00:00.000Z",
+                None,
+            ),
+            ev(
+                "gpu_activity_cliff",
+                Phase::Instant,
+                Severity::Crit,
+                "2026-08-31T05:00:10.000Z",
+                None,
+            ),
+            ev(
+                "gpu_mem_idle",
+                Phase::End,
+                Severity::Ok,
+                "2026-08-31T05:00:20.000Z",
+                Some(20.0),
+            ),
+            ev(
+                "gpu_mem_idle",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:01:00.000Z",
+                None,
+            ),
+        ];
+        let now = "2026-08-31T05:01:10.000Z";
+        let d = diagnoses_from(&events, now);
+        assert!(
+            !d.iter().any(|x| x.key == "gpu_wake"),
+            "a cliff from an earlier live wake window must not confirm a fresh wake"
+        );
+    }
+
+    #[test]
+    fn earlier_live_churn_cliff_cannot_confirm_a_fresh_churn() {
+        let events = vec![
+            ev(
+                "paging_churn",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:00:00.000Z",
+                None,
+            ),
+            ev(
+                "gpu_activity_cliff",
+                Phase::Instant,
+                Severity::Crit,
+                "2026-08-31T05:00:15.000Z",
+                None,
+            ),
+            ev(
+                "paging_churn",
+                Phase::End,
+                Severity::Ok,
+                "2026-08-31T05:00:30.000Z",
+                Some(30.0),
+            ),
+            ev(
+                "paging_churn",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T05:01:00.000Z",
+                None,
+            ),
+        ];
+        let now = "2026-08-31T05:01:10.000Z";
+        let d = diagnoses_from(&events, now);
+        assert!(
+            !d.iter().any(|x| x.key == "paging_churn"),
+            "a cliff from an earlier live churn window must not confirm a fresh churn"
+        );
+    }
+
+    #[test]
+    fn crit_escalation_keeps_a_long_open_condition_high() {
+        // gpu_temp opens at warn, escalates to crit once, and stays open
+        // past the live window. The escalation Instant ages out of the
+        // window, but the open condition must not drop back to medium.
+        let events = vec![
+            ev(
+                "gpu_temp",
+                Phase::Start,
+                Severity::Warn,
+                "2026-08-31T04:40:00.000Z",
+                None,
+            ),
+            ev(
+                "gpu_temp",
+                Phase::Instant,
+                Severity::Crit,
+                "2026-08-31T04:50:00.000Z",
+                None,
+            ),
+        ];
+        let now = "2026-08-31T05:00:00.000Z";
+        let d = diagnoses_from(&events, now);
+        let card = d
+            .iter()
+            .find(|x| x.key == "gpu_busy")
+            .expect("an open gpu_temp keeps its card alive");
+        assert_eq!(
+            card.severity, "high",
+            "a still-open condition that escalated to crit stays high"
+        );
     }
 
     #[test]

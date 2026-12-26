@@ -464,10 +464,18 @@ export function Tip(props: { text: string; children: ReactNode }) {
 
   // the bubble carries an id, so the element it describes must point at it
   // (aria-describedby): without it a screen reader never announces the tip
-  // text, and the bubble was unreachable to assistive tech
+  // text, and the bubble was unreachable to assistive tech. A trigger that
+  // already has its own description keeps it (the tip id is appended while
+  // visible, the original value restored when the bubble hides).
+  const ownDescribedBy = isValidElement(children)
+    ? (children.props as { "aria-describedby"?: string })["aria-describedby"]
+    : undefined;
+  const describedBy = anchor
+    ? [ownDescribedBy, tipId].filter(Boolean).join(" ")
+    : ownDescribedBy;
   const described = isValidElement(children)
     ? cloneElement(children as ReactElement<{ "aria-describedby"?: string }>, {
-        "aria-describedby": anchor ? tipId : undefined,
+        "aria-describedby": describedBy,
       })
     : children;
 

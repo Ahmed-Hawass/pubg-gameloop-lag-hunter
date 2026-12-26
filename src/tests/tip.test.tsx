@@ -105,6 +105,26 @@ describe("Tip", () => {
     expect(trigger.getAttribute("aria-describedby")).toBeNull();
   });
 
+  it("merges with a description the trigger already owns", () => {
+    render(
+      <Tip text="hello">
+        <button type="button" aria-describedby="own-desc">
+          trigger
+        </button>
+      </Tip>,
+    );
+    const trigger = screen.getByRole("button", { name: "trigger" });
+    // before the bubble shows, the trigger's own description is untouched
+    expect(trigger.getAttribute("aria-describedby")).toBe("own-desc");
+    fireEvent.mouseEnter(wrap());
+    const bubble = screen.getByRole("tooltip");
+    expect(trigger.getAttribute("aria-describedby")).toBe(`own-desc ${bubble.id}`);
+    // hiding restores the original description instead of dropping it
+    fireEvent.mouseLeave(wrap());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(trigger.getAttribute("aria-describedby")).toBe("own-desc");
+  });
+
   it("the trigger keeps its own ref through the description", () => {
     // the maximize button is measured through a ref for the snap overlay
     // (a dropped ref would park the overlay and break the native picker)

@@ -225,7 +225,7 @@ impl SessionWriter {
         // successfully parsed line accumulates its length and crossing the
         // cap discards everything and stops collecting (empty/partial out).
         let samples: Vec<Sample> = {
-            use std::io::{BufRead, BufReader};
+            use std::io::BufReader;
             const MAX_SAMPLE_BYTES: u64 = 32 * 1024 * 1024;
             const MAX_SAMPLES: usize = 200_000;
             let mut out = Vec::new();
@@ -236,19 +236,15 @@ impl SessionWriter {
                     let mut line = String::new();
                     let mut parsed_bytes: u64 = 0;
                     loop {
-                        line.clear();
-                        match reader.read_line(&mut line) {
-                            Ok(0) => break,
-                            Ok(_) => {
+                        match read_line_bounded(&mut reader, &mut line, 64 * 1024) {
+                            Ok((0, _)) => break,
+                            Ok((_, true)) => continue, // overlong line: skip it whole
+                            Ok((_, false)) => {
                                 if out.len() >= MAX_SAMPLES {
                                     break;
                                 }
                                 let t = line.trim();
                                 if t.is_empty() {
-                                    continue;
-                                }
-                                // bound each line: a single GB line can't OOM us
-                                if t.len() > 64 * 1024 {
                                     continue;
                                 }
                                 if let Ok(s) = serde_json::from_str(t) {
@@ -504,12 +500,72 @@ fn build_report(stats: &SessionStats, events: &[EngineEvent], n: u64) -> String 
     md
 }
 
+/// Read one line into `buf` with a hard byte cap, draining any remainder
+/// of an overlong line straight from the buffered stream. Returns
+/// `(total_bytes_in_line, truncated)`; `Ok(0)` at EOF. This is the
+/// streaming-safe replacement for `read_line`: a planted multi-GB line
+/// with no newline can no longer grow the String before the size check.
+fn read_line_bounded<R: std::io::BufRead>(
+    reader: &mut R,
+    buf: &mut String,
+    max_bytes: usize,
+) -> std::io::Result<(usize, bool)> {
+    use std::io::ErrorKind;
+    buf.clear();
+    let mut total = 0usize;
+    let mut raw: Vec<u8> = Vec::new();
+    let mut truncated = false;
+    loop {
+        let (done, consumed) = {
+            let available = reader.fill_buf()?;
+            if available.is_empty() {
+                break;
+            }
+            let consumed = match available.iter().position(|&b| b == b'\n') {
+                Some(i) => i + 1,
+                None => available.len(),
+            };
+            total += consumed;
+            if raw.len() < max_bytes {
+                let take = (max_bytes - raw.len()).min(consumed);
+                raw.extend_from_slice(&available[..take]);
+                if take < consumed {
+                    truncated = true;
+                }
+            } else {
+                truncated = true;
+            }
+            let done = available[..consumed].last() == Some(&b'\n');
+            (done, consumed)
+        };
+        reader.consume(consumed);
+        if done {
+            break;
+        }
+    }
+    if total == 0 {
+        return Ok((0, false));
+    }
+    match String::from_utf8(raw) {
+        Ok(s) => {
+            *buf = s;
+            Ok((total, truncated))
+        }
+        Err(e) if truncated => {
+            // prefix cut a multi-byte scalar: callers skip overlong lines
+            *buf = String::from_utf8_lossy(e.as_bytes()).into_owned();
+            Ok((total, truncated))
+        }
+        Err(e) => Err(std::io::Error::new(ErrorKind::InvalidData, e.utf8_error())),
+    }
+}
+
 /// Stream-count the samples file: `read_to_string` pulled the WHOLE file
 /// into memory (tens of MB on long sessions) just to count lines, on
 /// every Reports-list refresh. A buffered newline walk reads in chunks
-/// and never holds the file.
+/// and never holds the file (or an unbounded single line).
 fn count_lines(path: &Path) -> u64 {
-    use std::io::{BufRead, BufReader};
+    use std::io::BufReader;
     let Ok(f) = fs::File::open(path) else {
         return 0;
     };
@@ -517,10 +573,9 @@ fn count_lines(path: &Path) -> u64 {
     let mut count = 0u64;
     let mut line = String::new();
     loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) => {
+        match read_line_bounded(&mut reader, &mut line, 64 * 1024) {
+            Ok((0, _)) => break,
+            Ok((_, _)) => {
                 if !line.trim().is_empty() {
                     count += 1;
                 }
@@ -892,20 +947,31 @@ pub struct FriendlyFinding {
 
 pub fn friendly_report(id: &str) -> Result<FriendlyReport, String> {
     let dir = checked_session_dir(id)?;
+    Ok(friendly_report_in(&dir, id))
+}
 
-    let summary: serde_json::Value = read_limited(&dir.join("summary.json"))
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(serde_json::json!({}));
-    let events: Vec<serde_json::Value> = read_limited(&dir.join("events.json"))
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
+/// Report builder rooted at an explicit session dir (testable without
+/// touching the real sessions folder). Missing or unreadable summary or
+/// events files make the report partial: an absent file is incomplete
+/// data, never evidence of a clean session.
+fn friendly_report_in(dir: &Path, id: &str) -> FriendlyReport {
+    let summary_parsed: Option<serde_json::Value> = read_limited(&dir.join("summary.json"))
+        .as_deref()
+        .and_then(|t| serde_json::from_str(t).ok());
+    let summary_missing = summary_parsed.is_none();
+    let summary = summary_parsed.unwrap_or_else(|| serde_json::json!({}));
+    let events_parsed: Option<Vec<serde_json::Value>> = read_limited(&dir.join("events.json"))
+        .as_deref()
+        .and_then(|t| serde_json::from_str(t).ok());
+    let events_missing = events_parsed.is_none();
+    let events = events_parsed.unwrap_or_default();
     let samples = count_lines(&dir.join("samples.jsonl"));
 
     let duration = summary
         .get("durationSec")
         .and_then(|d| d.as_u64())
         .unwrap_or(0);
-    let (spikes, distinct_issues) = classify_events(&dir);
+    let (spikes, distinct_issues) = classify_events(dir);
     let partial = summary
         .get("partial")
         .and_then(|p| p.as_bool())
@@ -914,7 +980,7 @@ pub fn friendly_report(id: &str) -> Result<FriendlyReport, String> {
         .get("storageWriteFailed")
         .and_then(|w| w.as_bool())
         .unwrap_or(false);
-    let outcome = if partial || write_failed {
+    let outcome = if partial || write_failed || summary_missing || events_missing {
         "partial".to_string()
     } else {
         honest_outcome(spikes, distinct_issues)
@@ -922,9 +988,14 @@ pub fn friendly_report(id: &str) -> Result<FriendlyReport, String> {
 
     let date = session_id_date(id);
 
-    // findings: map distinct event kinds to friendly copy (same copy as diagnoser)
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // findings: map distinct event kinds to friendly copy (same copy as
+    // diagnoser). The card severity follows the WORST event severity for
+    // that kind: a crit event promotes the card to high like the live cards,
+    // never the dictionary's default alone. Findings are ordered by that
+    // final severity (high, then medium, then low), stable within a tier.
     let mut findings: Vec<FriendlyFinding> = Vec::new();
+    let mut index_by_key: std::collections::HashMap<&'static str, usize> =
+        std::collections::HashMap::new();
     for ev in &events {
         let kind = ev.get("kind").and_then(|k| k.as_str()).unwrap_or("");
         let sev = ev
@@ -936,18 +1007,30 @@ pub fn friendly_report(id: &str) -> Result<FriendlyReport, String> {
         }
         let copy = finding_copy(kind);
         let kind_key = finding_key(kind);
-        if seen.contains(kind_key) {
+        if let Some(&idx) = index_by_key.get(kind_key) {
+            if sev == "crit" {
+                findings[idx].severity = "high".to_string();
+            }
             continue;
         }
-        seen.insert(kind_key.to_string());
+        index_by_key.insert(kind_key, findings.len());
         findings.push(FriendlyFinding {
             key: kind_key.to_string(),
             title: copy.0.to_string(),
             simple: copy.1.to_string(),
             fix: copy.2.to_string(),
-            severity: copy.3.to_string(),
+            severity: if sev == "crit" {
+                "high".to_string()
+            } else {
+                copy.3.to_string()
+            },
         });
     }
+    findings.sort_by_key(|f| match f.severity.as_str() {
+        "high" => 0,
+        "medium" => 1,
+        _ => 2,
+    });
 
     // highlights: known event facts only (kind + clock + duration) - the
     // UI composes the sentence in the user's language. Max 8, newest
@@ -1046,7 +1129,7 @@ pub fn friendly_report(id: &str) -> Result<FriendlyReport, String> {
 
     let raw_path = dir.join("report.md").to_string_lossy().to_string();
 
-    Ok(FriendlyReport {
+    FriendlyReport {
         id: id.to_string(),
         date,
         duration_sec: duration,
@@ -1057,7 +1140,7 @@ pub fn friendly_report(id: &str) -> Result<FriendlyReport, String> {
         metrics_summary,
         findings,
         raw_path,
-    })
+    }
 }
 
 /// A report highlight: raw facts - the UI composes the sentence per language.
@@ -1438,6 +1521,88 @@ mod tests {
         // unknown kinds map to "" on BOTH sides (never mislabeled)
         assert_eq!(finding_key("mystery_kind"), "");
         assert_eq!(super::super::diagnoser::key_for(&mk_ev("mystery_kind")), "");
+    }
+
+    #[test]
+    fn bounded_line_reader_drains_overlong_line_and_keeps_next() {
+        use std::io::BufReader;
+        let data = format!("{}\nshort\n", "x".repeat(100));
+        let mut reader = BufReader::new(data.as_bytes());
+        let mut line = String::new();
+        let (total, truncated) = read_line_bounded(&mut reader, &mut line, 16).unwrap();
+        assert!(truncated, "an overlong line must be reported as truncated");
+        assert_eq!(total, 101, "all bytes of the overlong line are drained");
+        let (total, truncated) = read_line_bounded(&mut reader, &mut line, 16).unwrap();
+        assert!(!truncated);
+        assert_eq!(total, 6);
+        assert_eq!(line, "short\n", "the next line still reads after a skip");
+        let (total, _) = read_line_bounded(&mut reader, &mut line, 16).unwrap();
+        assert_eq!(total, 0);
+    }
+
+    #[test]
+    fn friendly_report_partial_when_summary_or_events_missing() {
+        let dir = std::env::temp_dir().join(format!("lh-friendly-partial-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("samples.jsonl"), "{}\n").unwrap();
+        fs::write(
+            dir.join("summary.json"),
+            r#"{"durationSec":5,"partial":false,"storageWriteFailed":false}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("events.json"), "[]").unwrap();
+        let id = "session-2026-08-31_001952";
+        assert_eq!(friendly_report_in(&dir, id).outcome, "clean");
+        // missing events file is incomplete data, never clean
+        fs::remove_file(dir.join("events.json")).unwrap();
+        assert_eq!(friendly_report_in(&dir, id).outcome, "partial");
+        // missing summary file is equally partial
+        fs::write(dir.join("events.json"), "[]").unwrap();
+        fs::remove_file(dir.join("summary.json")).unwrap();
+        assert_eq!(friendly_report_in(&dir, id).outcome, "partial");
+        // corrupt events JSON is partial too, not an empty clean report
+        fs::write(
+            dir.join("summary.json"),
+            r#"{"durationSec":5,"partial":false,"storageWriteFailed":false}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("events.json"), "not json").unwrap();
+        assert_eq!(friendly_report_in(&dir, id).outcome, "partial");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn friendly_report_findings_follow_worst_event_severity_and_order() {
+        let dir = std::env::temp_dir().join(format!("lh-friendly-order-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("samples.jsonl"), "{}\n").unwrap();
+        fs::write(
+            dir.join("summary.json"),
+            r#"{"durationSec":5,"partial":false,"storageWriteFailed":false}"#,
+        )
+        .unwrap();
+        let events = serde_json::json!([
+            {"kind": "paging_churn", "severity": "warn", "phase": "start"},
+            {"kind": "gpu_mem_idle", "severity": "warn", "phase": "start"},
+            {"kind": "gpu_mem_idle", "severity": "crit", "phase": "instant"},
+            {"kind": "cpu_saturation", "severity": "warn", "phase": "start"}
+        ]);
+        fs::write(dir.join("events.json"), events.to_string()).unwrap();
+        let r = friendly_report_in(&dir, "session-2026-08-31_001952");
+        assert_eq!(
+            r.findings
+                .iter()
+                .map(|f| f.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["gpu_wake", "cpu_busy", "paging_churn"],
+            "high cards first, stable within a tier"
+        );
+        assert_eq!(r.findings[0].severity, "high");
+        assert_eq!(r.findings[1].severity, "high");
+        assert_eq!(r.findings[2].severity, "medium");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

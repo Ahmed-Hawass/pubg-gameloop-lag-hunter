@@ -21,9 +21,10 @@ pub const PROCESS_REFUSED: &str = "PROCESS_REFUSED";
 
 /// End a whole app group: every PID resolves, guards, and terminates
 /// alone (a reused PID still kills nobody's stranger). Best-effort with
-/// one honest answer: a denial anywhere reads access-denied (the group
-/// needs admin), any other failure reads kill-failed, vanished members
-/// count as done (the goal is them gone, however they left).
+/// one honest answer: a protected member anywhere reads refused, otherwise
+/// a denial anywhere reads access-denied (the group needs admin), any
+/// other failure reads kill-failed, vanished members count as done (the
+/// goal is them gone, however they left).
 /// Bounded to the first 200 PIDs: each member pays open-handle + verify
 /// re-reads, so an unbounded IPC list could stall the blocking pool
 /// (bounded everything).
@@ -31,6 +32,7 @@ pub fn end_processes(pids: &[u32]) -> Result<(), String> {
     use std::collections::HashSet;
     let mut seen = HashSet::new();
     let mut denied = false;
+    let mut refused = false;
     let mut failed = false;
     let mut attempted = false;
     for &pid in pids.iter().take(200) {
@@ -42,10 +44,14 @@ pub fn end_processes(pids: &[u32]) -> Result<(), String> {
             Ok(()) => {}
             Err(e) if e == PROCESS_NOT_FOUND => {}
             Err(e) if e == PROCESS_ACCESS_DENIED => denied = true,
+            Err(e) if e == PROCESS_REFUSED => refused = true,
             Err(_) => failed = true,
         }
     }
     if !attempted {
+        return Err(PROCESS_REFUSED.into());
+    }
+    if refused {
         return Err(PROCESS_REFUSED.into());
     }
     if denied {
@@ -98,7 +104,7 @@ fn refuse_by_identity(session: Option<u32>, name: Option<&str>, path: Option<&st
         .unwrap_or("system")
         == "app";
     let stem = name
-        .map(|n| n.trim_end_matches(".exe").to_string())
+        .map(super::sampler::strip_exe_suffix)
         .unwrap_or_default();
     name.is_some_and(|n| {
         n.trim().is_empty()
@@ -414,6 +420,11 @@ mod tests {
             Some("msedgewebview2.exe"),
             Some(r"C:\Program Files\Microsoft\Edge\msedgewebview2.exe")
         ));
+        assert!(refuse_by_identity(
+            Some(1),
+            Some("MSEDGEWEBVIEW2.EXE"),
+            Some(r"C:\Program Files\Microsoft\Edge\MSEDGEWEBVIEW2.EXE")
+        ));
     }
 
     #[cfg(windows)]
@@ -431,5 +442,16 @@ mod tests {
     fn group_kill_refuses_empty_and_zero_only_lists() {
         assert_eq!(end_processes(&[]).unwrap_err(), PROCESS_REFUSED);
         assert_eq!(end_processes(&[0, 0]).unwrap_err(), PROCESS_REFUSED);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn group_kill_preserves_refused_key_for_a_protected_member() {
+        // the test runner itself is protected: the group result must stay
+        // PROCESS_REFUSED instead of collapsing into PROCESS_KILL_FAILED
+        assert_eq!(
+            end_processes(&[std::process::id()]).unwrap_err(),
+            PROCESS_REFUSED
+        );
     }
 }

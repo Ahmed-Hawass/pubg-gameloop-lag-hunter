@@ -482,12 +482,17 @@ impl Detector {
     }
 
     fn check_gpu(&mut self, s: &Sample, evs: &mut Vec<EngineEvent>, playing: bool, baseline: f64) {
-        let Some(g) = s.gpu.as_ref() else { return };
-
-        // GPU rules are only meaningful in real play. Minimized window or a
-        // static screen (lobby) → the dGPU's clock drops are driver behavior,
-        // not the user's problem - silence instead of phantom cards.
+        // GPU rules are only meaningful in real play. Minimized window,
+        // missing GPU sample, or a static screen (lobby) means the dGPU's
+        // clock drops are driver behavior, not the user's problem. Any
+        // condition opened before the pause must CLOSE here, or the card
+        // stays frozen open until session end.
+        let Some(g) = s.gpu.as_ref() else {
+            self.close_gpu_conditions(&s.t, evs);
+            return;
+        };
         if !playing {
+            self.close_gpu_conditions(&s.t, evs);
             return;
         }
 
@@ -505,6 +510,8 @@ impl Detector {
                 String::new()
             };
             self.condition("gpu_temp", sev, active, detail, &s.t, evs);
+        } else {
+            self.condition("gpu_temp", Severity::Warn, false, String::new(), &s.t, evs);
         }
 
         // GPU core clock ratio to max (chronic low clock while gaming)
@@ -523,10 +530,28 @@ impl Detector {
                     String::new()
                 };
                 self.condition("gpu_clock_low", sev, active, detail, &s.t, evs);
+            } else {
+                self.condition(
+                    "gpu_clock_low",
+                    Severity::Warn,
+                    false,
+                    String::new(),
+                    &s.t,
+                    evs,
+                );
             }
+        } else {
+            self.condition(
+                "gpu_clock_low",
+                Severity::Warn,
+                false,
+                String::new(),
+                &s.t,
+                evs,
+            );
         }
 
-        // GPU memory wake: low mclk while ACTUALLY RENDERING → hitch on
+        // GPU memory wake: low mclk while ACTUALLY RENDERING -> hitch on
         // transition. The reference clock is the highest mclk OBSERVED this
         // session (fed in feed()), not the theoretical max - drivers on some
         // cards never come near the queried max, and comparing against it
@@ -552,7 +577,34 @@ impl Detector {
                     String::new()
                 };
                 self.condition("gpu_mem_idle", Severity::Warn, active, detail, &s.t, evs);
+            } else {
+                self.condition(
+                    "gpu_mem_idle",
+                    Severity::Warn,
+                    false,
+                    String::new(),
+                    &s.t,
+                    evs,
+                );
             }
+        } else {
+            self.condition(
+                "gpu_mem_idle",
+                Severity::Warn,
+                false,
+                String::new(),
+                &s.t,
+                evs,
+            );
+        }
+    }
+
+    /// Close any open GPU condition when GPU monitoring pauses (window
+    /// minimized, sample missing, lobby/static screen). No-op when nothing
+    /// is open (`condition` only emits on an active -> inactive transition).
+    fn close_gpu_conditions(&mut self, t: &str, evs: &mut Vec<EngineEvent>) {
+        for key in ["gpu_temp", "gpu_clock_low", "gpu_mem_idle"] {
+            self.condition(key, Severity::Warn, false, String::new(), t, evs);
         }
     }
 
@@ -1224,6 +1276,43 @@ mod tests {
         assert!(
             !e.iter().any(|e| e.kind == "gpu_mem_idle"),
             "SM under 25% with idle clocks is light-scene driver behavior, not a wake hitch"
+        );
+    }
+
+    #[test]
+    fn gpu_conditions_close_when_play_pauses_or_sample_disappears() {
+        let mut d = Detector::new(Thresholds::default());
+        warm_baseline(&mut d, 50.0);
+        let mut hot = live_sample(50.0);
+        hot.gpu.as_mut().unwrap().temp = Some(95.0);
+        let e = d.feed(&hot);
+        assert!(
+            e.iter()
+                .any(|e| e.kind == "gpu_temp" && e.phase == Phase::Start),
+            "hot GPU during play opens the condition"
+        );
+        // minimized window: the open GPU condition must close, never stay
+        // frozen open until session end
+        let mut bg = hot.clone();
+        bg.game_visible = Some(false);
+        let e = d.feed(&bg);
+        assert!(
+            e.iter()
+                .any(|e| e.kind == "gpu_temp" && e.phase == Phase::End),
+            "pausing play must close the open GPU condition"
+        );
+        // reopen, then lose the GPU sample entirely (dmon dies): still closes
+        let e = d.feed(&hot);
+        assert!(e
+            .iter()
+            .any(|e| e.kind == "gpu_temp" && e.phase == Phase::Start));
+        let mut gone = hot.clone();
+        gone.gpu = None;
+        let e = d.feed(&gone);
+        assert!(
+            e.iter()
+                .any(|e| e.kind == "gpu_temp" && e.phase == Phase::End),
+            "a missing GPU sample must close open GPU conditions"
         );
     }
 
