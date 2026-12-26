@@ -7,7 +7,8 @@ import {
   hasLiveResult,
   quickScanIntent,
   scanPercent,
-  trayPercentToPush,
+  stepScanPercent,
+  trayTooltipState,
   TOOLTIP_STEP_PCT,
 } from "../tray";
 import type { StatusPayload, UiState } from "../bridge";
@@ -36,48 +37,78 @@ function ui(over: Partial<UiState> = {}): UiState {
   };
 }
 
-describe("trayPercentToPush", () => {
-  it("returns 0 when not scanning (the tooltip falls back to its idle wording)", () => {
-    expect(trayPercentToPush({ status: "idle", ui: null }, null)).toBe(0);
-    expect(trayPercentToPush({ status: "finished", ui: ui() }, null)).toBe(0);
-    expect(trayPercentToPush({ status: "stopping", ui: ui() }, null)).toBe(0);
-  });
-
-  it("returns 0 when the session carries no stop plan", () => {
-    expect(
-      trayPercentToPush({ status: "running", ui: ui({ auto_stop_sec: null }) }, null),
-    ).toBe(0);
-    expect(
-      trayPercentToPush({ status: "running", ui: ui({ auto_stop_sec: 0 }) }, null),
-    ).toBe(0);
-  });
-
-  it("pushes the first percent without throttling", () => {
-    const payload: StatusPayload = { status: "running", ui: ui({ elapsed_sec: 15, auto_stop_sec: 300 }) };
-    expect(trayPercentToPush(payload, null)).toBe(5);
-  });
-
-  it("stays quiet while the percent barely moves (an IPC push per tick is a flood)", () => {
+describe("stepScanPercent", () => {
+  it("steps down to 5% bands and keeps 100 exact", () => {
     expect(TOOLTIP_STEP_PCT).toBe(5);
-    const a: StatusPayload = { status: "running", ui: ui({ elapsed_sec: 15, auto_stop_sec: 300 }) };
-    const b: StatusPayload = { status: "running", ui: ui({ elapsed_sec: 21, auto_stop_sec: 300 }) };
-    expect(trayPercentToPush(a, null)).toBe(5);
-    expect(trayPercentToPush(b, 5)).toBeNull();
+    expect(stepScanPercent(0)).toBe(0);
+    expect(stepScanPercent(4.9)).toBe(0);
+    expect(stepScanPercent(5)).toBe(5);
+    expect(stepScanPercent(9)).toBe(5);
+    expect(stepScanPercent(99)).toBe(95);
+    expect(stepScanPercent(99.9)).toBe(95);
+    expect(stepScanPercent(100)).toBe(100);
   });
 
-  it("pushes again once a full step passed", () => {
-    const payload: StatusPayload = { status: "running", ui: ui({ elapsed_sec: 30, auto_stop_sec: 300 }) };
-    expect(trayPercentToPush(payload, 5)).toBe(10);
+  it("clamps out-of-range values before stepping", () => {
+    expect(stepScanPercent(-10)).toBe(0);
+    expect(stepScanPercent(150)).toBe(100);
+  });
+});
+
+describe("trayTooltipState", () => {
+  it("reads a running scan at 0% as scanning, never idle", () => {
+    const payload: StatusPayload = {
+      status: "running",
+      ui: ui({ elapsed_sec: 0, auto_stop_sec: 300 }),
+    };
+    expect(trayTooltipState(payload, null)).toEqual({ kind: "scanning", percent: 0 });
   });
 
-  it("always pushes 100 (a scan finished at 99 must not look unfinished)", () => {
-    const payload: StatusPayload = { status: "running", ui: ui({ elapsed_sec: 300, auto_stop_sec: 300 }) };
-    expect(trayPercentToPush(payload, 99)).toBe(100);
+  it("moves in 5% steps while measuring and keeps a stopping scan live", () => {
+    const a: StatusPayload = {
+      status: "running",
+      ui: ui({ elapsed_sec: 15, auto_stop_sec: 300 }),
+    };
+    const b: StatusPayload = {
+      status: "running",
+      ui: ui({ elapsed_sec: 21, auto_stop_sec: 300 }),
+    };
+    expect(trayTooltipState(a, null)).toEqual({ kind: "scanning", percent: 5 });
+    // 7% rounds down to the same 5% step: the composed text stays equal,
+    // so App skips the duplicate IPC push
+    expect(trayTooltipState(b, null)).toEqual({ kind: "scanning", percent: 5 });
+    const stopping: StatusPayload = {
+      status: "stopping",
+      ui: ui({ elapsed_sec: 150, auto_stop_sec: 300 }),
+    };
+    expect(trayTooltipState(stopping, null)).toEqual({ kind: "scanning", percent: 50 });
   });
 
-  it("clamps past-the-end elapsed to 100", () => {
-    const payload: StatusPayload = { status: "running", ui: ui({ elapsed_sec: 999, auto_stop_sec: 300 }) };
-    expect(trayPercentToPush(payload, null)).toBe(100);
+  it("shows scanning 100 at the end of a plan", () => {
+    const payload: StatusPayload = {
+      status: "running",
+      ui: ui({ elapsed_sec: 300, auto_stop_sec: 300 }),
+    };
+    expect(trayTooltipState(payload, null)).toEqual({ kind: "scanning", percent: 100 });
+  });
+
+  it("falls back to done for an unread verdict and idle otherwise", () => {
+    expect(
+      trayTooltipState({ status: "finished", ui: ui({ samples_count: 10 }) }, null),
+    ).toEqual({ kind: "done" });
+    expect(trayTooltipState({ status: "idle", ui: null }, null)).toEqual({ kind: "idle" });
+    expect(
+      trayTooltipState({ status: "finished", ui: ui({ samples_count: 10 }) }, "session-1"),
+    ).toEqual({ kind: "idle" });
+  });
+
+  it("falls back to idle when a running scan carries no stop plan", () => {
+    expect(
+      trayTooltipState({ status: "running", ui: ui({ auto_stop_sec: null }) }, null),
+    ).toEqual({ kind: "idle" });
+    expect(trayTooltipState({ status: "running", ui: ui({ auto_stop_sec: 0 }) }, null)).toEqual({
+      kind: "idle",
+    });
   });
 });
 

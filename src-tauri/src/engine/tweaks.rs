@@ -127,17 +127,26 @@ fn reg_error(key: &str, context: &str, e: &dyn std::fmt::Display) -> String {
     key.to_string()
 }
 
-/// Live DWORD read from an HKCU subkey. Ok(None) = value does not exist.
-/// Errors (missing KEY, access denied) travel as Err - a probe failure is
-/// never silently conflated with "value missing" (that conflation is what
-/// the old empty-output PowerShell read got wrong).
+/// Live numeric read from an HKCU subkey. Ok(None) = value does not exist.
+/// Errors (missing KEY, access denied, non-numeric value) travel as Err - a
+/// probe failure is never silently conflated with "value missing" (that
+/// conflation is what the old empty-output PowerShell read got wrong).
+/// Numeric values may be DWORDs or decimal REG_SZ text (Control Panel\Mouse
+/// uses strings).
 fn read_dword(subkey: &str, name: &str) -> Result<Option<u32>, String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let key = hkcu
         .open_subkey(subkey)
         .map_err(|e| reg_error("TWEAK_READ_FAILED", &format!("open {subkey}"), &e))?;
-    match key.get_value::<u32, _>(name) {
-        Ok(v) => Ok(Some(v)),
+    match key.get_raw_value(name) {
+        Ok(raw) => match super::system::reg_value_as_u32(&raw) {
+            Some(v) => Ok(Some(v)),
+            None => Err(reg_error(
+                "TWEAK_READ_FAILED",
+                &format!("read {subkey}\\{name} (not a number)"),
+                &format!("{:?}", raw.vtype),
+            )),
+        },
         // NotFound on the VALUE: the key exists, the value never was set
         Err(ref e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(reg_error(
@@ -451,7 +460,8 @@ pub fn set_fso(value: u32) -> Result<TweakResult, String> {
 /// Set pointer precision to `value` (1 = off, i.e. 1:1 feel; 0 = Windows
 /// defaults) and verify by re-reading. Anything but 0/1 is refused before
 /// anything runs. OFF deletes the three values (absent = OS defaults),
-/// never writes guesswork numbers.
+/// never writes guesswork numbers. ON writes the three values as "0" text,
+/// the type Windows itself uses in Control Panel\Mouse.
 /// NOTE: the three mouse values are written sequentially (no registry
 /// transaction exists): a mid-way failure leaves a partial state and the
 /// result reports verified=false for the caller to re-read.
@@ -464,9 +474,12 @@ pub fn set_mouse_accel(value: u32) -> Result<TweakResult, String> {
     // below: the write either verifies or reports verified=false.
     let current = read_dword(MOUSE_SUBKEY, MOUSE_SPEED).ok().flatten();
     if on {
-        write_dword(MOUSE_SUBKEY, MOUSE_SPEED, 0)?;
-        write_dword(MOUSE_SUBKEY, MOUSE_T1, 0)?;
-        write_dword(MOUSE_SUBKEY, MOUSE_T2, 0)?;
+        // Control Panel\Mouse stores these three values as REG_SZ decimal
+        // strings; writing REG_DWORD zeros would leave the real (string)
+        // values untouched and fail verification.
+        write_string(MOUSE_SUBKEY, MOUSE_SPEED, "0")?;
+        write_string(MOUSE_SUBKEY, MOUSE_T1, "0")?;
+        write_string(MOUSE_SUBKEY, MOUSE_T2, "0")?;
     } else {
         delete_value(MOUSE_SUBKEY, MOUSE_SPEED)?;
         delete_value(MOUSE_SUBKEY, MOUSE_T1)?;

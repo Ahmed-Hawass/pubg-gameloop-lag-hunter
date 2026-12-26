@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The headless CLI's final line now reports sustained lag in seconds (`done: 600 samples, 3s of lag`) instead of a spike count.
+- The headless CLI now exits with code 2 when stopping the scan or saving the report fails, matching its documented exit codes.
+- `report latest` in the CLI now picks the newest session from the visible sessions list, skipping a fresh in-progress folder.
+
+### Fixed
+- Mouse acceleration stays off after applying the tweak now that the mouse keys are written as the text values Windows expects.
+- A GPU warning disappears when play pauses or GPU data stops arriving, instead of staying on the live screen.
+- Tray tooltip text now tracks scan progress percent by percent and updates when the language changes.
+- Final verdict cards and saved report findings sort by the severity shown on the card, and a critical event raises that issue to high.
+- A GPU wake or paging churn card now needs a stutter inside the latest active window, so an earlier stutter no longer confirms a fresh warning.
+- A saved report missing its summary or events file now reads as partial instead of clean.
+- A tooltip no longer removes existing screen-reader descriptions from the control it explains.
+- A failed action in Reports now shows its message in the language selected after the failure.
+- Ending a group process that includes a protected member now reports refused instead of a generic kill failure.
+- Processes with uppercase `.EXE` names, such as MSEDGEWEBVIEW2.EXE, are now recognized by GameLoop detection, process lists, and the shared WebView2 guard.
+- Multi-GPU machines now read the maximum clock from the first GPU line instead of treating all lines as one number.
+- Writing a diagnostic log line no longer holds the log lock across a time-zone lookup, so a slow clock read cannot stall other log writers.
+
+### Security
+- A saved session with an oversized malformed line is skipped during finalize instead of exhausting memory.
+- Startup scanning now caps how much of a shortcut file it reads, so an oversized shortcut cannot exhaust memory.
+- Scanner child processes now reliably stay attached to the kill-on-close job object, so a suspended helper cannot outlive the app.
+
 ## [2.0.4] - 2026-12-24
 
 ### Changed

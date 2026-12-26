@@ -87,7 +87,7 @@ const UNKNOWN_HINTS: [&str; 4] = ["gameloop", "glabox", "androws", "txgameassist
 /// Does this process name hint at an unrecognized GameLoop build?
 /// Pure: the I/O edge (tasklist) lives in the sampler.
 pub fn is_unknown_hint(name: &str) -> bool {
-    let lower = name.trim_end_matches(".exe").to_ascii_lowercase();
+    let lower = super::sampler::strip_exe_suffix(name).to_ascii_lowercase();
     UNKNOWN_HINTS.iter().any(|h| lower.contains(h))
 }
 
@@ -364,7 +364,7 @@ fn push_path(paths: &mut Vec<String>, path: &Path) {
 /// world, keep whatever verdict the caller already had" (v6 needs no key).
 pub fn v7_game_active(latest: &[super::types::ProcInfo]) -> Option<bool> {
     let v7_present = latest.iter().any(|p| {
-        let base = p.name.trim_end_matches(".exe").to_ascii_lowercase();
+        let base = super::sampler::strip_exe_suffix(&p.name).to_ascii_lowercase();
         V7.proc_names.iter().any(|n| {
             let n = n.to_ascii_lowercase();
             base == n || base.starts_with(n.as_str())
@@ -428,7 +428,7 @@ pub enum Detected {
 pub fn detect(running: &[String], reg: &RegistrySnapshot) -> Detected {
     let lower: Vec<String> = running
         .iter()
-        .map(|n| n.trim_end_matches(".exe").to_ascii_lowercase())
+        .map(|n| super::sampler::strip_exe_suffix(n).to_ascii_lowercase())
         .collect();
     let has_family = |names: &[&str]| {
         names.iter().any(|p| {
@@ -957,6 +957,7 @@ mod tests {
         assert!(is_unknown_hint("GameLoopFuture.exe"));
         assert!(is_unknown_hint("GLABoxNext.exe"));
         assert!(is_unknown_hint("AndrowsVM.exe"));
+        assert!(is_unknown_hint("GLABoxNext.EXE"));
         // unrelated apps must never trip the unknown path (QQ chat,
         // CEF hosts embedded in other apps, plain browsers)
         assert!(!is_unknown_hint("QQ.exe"));

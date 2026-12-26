@@ -1,11 +1,11 @@
-// ReportsView.tsx –” saved sessions list + in-app friendly report reader.
+// ReportsView.tsx - saved sessions list + in-app friendly report reader.
 // Content comes from the engine (keys + English fallbacks); the UI translates.
 
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Clock, FileText, FileWarning, Folder, RotateCw, Trash2 } from "lucide-react";
 import { Button, Dialog, EmptyState, NoteCard, Tip, diagnosisIcon, APP_DIALOG_OPEN_EVENT } from "../components/components";
 import { api, type FriendlyReport, type SessionEntry } from "../bridge";
-import { errorDialog, toErrorBody, type Notice } from "../errors";
+import { errorDialog, toErrorBody } from "../errors";
 import { useLang } from "../i18n";
 import { useHour12 } from "../useHour12";
 import { formatClockTime } from "../clock";
@@ -87,9 +87,12 @@ export function ReportsView(props: {
       asked for something and it did not happen; that deserves the one
       modal surface, exactly like the Tools tab's failed-write notice. */
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
-  /** action-failure notice (null = no notice): full title+body so known
-      backend codes get their locale copy, not just the unknown fallback */
-  const [notice, setNotice] = useState<Notice | null>(null);
+  /** action-failure notice (null = no notice): the raw error (or the missing
+      session marker) stays in state so the locale is applied at render time
+      and a language switch re-localizes an open notice instead of freezing
+      the language it was raised in */
+  type ReportNotice = { kind: "error"; raw: string } | { kind: "missing" };
+  const [notice, setNotice] = useState<ReportNotice | null>(null);
   /** the report-request sequence: two fast clicks (A then B) can resolve
       OUT OF ORDER, and the older report must never overwrite the newer
       one the user actually picked */
@@ -109,27 +112,19 @@ export function ReportsView(props: {
       })
       .catch((e) => {
         if (seq !== listSeqRef.current) return;
-        setLoadFailed(toErrorBody(e, t));
+        setLoadFailed(typeof e === "string" ? e : String(e));
       });
   };
 
-  /** an action failed: known backend codes get their locale copy via
-      errorDialog, novel failures get the localized unknown-error body
-      with the raw message as technical line */
+  /** an action failed: keep the raw error and map it with the current locale
+      at render time (known codes get their copy via errorDialog, novel
+      failures the localized unknown-error body with the raw technical line) */
   const actionFailed = (e: unknown) => {
-    const msg = typeof e === "string" ? e : String(e);
-    const d = errorDialog(msg, t.errors, {
-      somethingWrong: t.dialog.somethingWrong,
-      scanNeedsGame: t.dialog.scanNeedsGame,
-      scanNeedsGameBody: t.dialog.scanNeedsGameBody,
-      unknownErrorBody: t.dialog.unknownErrorBody,
-    });
-    setNotice({ title: d.title, body: d.body });
+    setNotice({ kind: "error", raw: typeof e === "string" ? e : String(e) });
   };
 
   // mount-time fetch only; the visibility effect and the deep-link below
   // own every later attempt - refresh's identity is not part of the contract
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(refresh, []);
 
   // The view stays MOUNTED (tab switch = CSS visibility only), so a session
@@ -140,7 +135,6 @@ export function ReportsView(props: {
     if (active) refresh();
     // same as above: the interval-of-visibility contract reads `active`,
     // refresh re-resolves t/refs through the fresh closure each fire
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
   // deep-link: "Open full report" on the Monitor tab jumps here + opens the session.
@@ -169,7 +163,7 @@ export function ReportsView(props: {
         // onOpened() must still fire: the App-level link is one-shot, and
         // leaving it set would re-raise this error on every list refresh.
         if (entries.length > 0) {
-          setNotice({ title: t.dialog.somethingWrong, body: t.reportNotFound });
+          setNotice({ kind: "missing" });
         }
         onOpened();
         return;
@@ -285,10 +279,24 @@ export function ReportsView(props: {
     return () => window.removeEventListener(APP_DIALOG_OPEN_EVENT, onAppDialog);
   }, [confirmDelete, confirmDeleteAll]);
 
-  const noticeDialog = notice ? (
+  const noticeCopy =
+    notice === null
+      ? null
+      : notice.kind === "missing"
+        ? { title: t.dialog.somethingWrong, body: t.reportNotFound }
+        : (() => {
+            const d = errorDialog(notice.raw, t.errors, {
+              somethingWrong: t.dialog.somethingWrong,
+              scanNeedsGame: t.dialog.scanNeedsGame,
+              scanNeedsGameBody: t.dialog.scanNeedsGameBody,
+              unknownErrorBody: t.dialog.unknownErrorBody,
+            });
+            return { title: d.title, body: d.body };
+          })();
+  const noticeDialog = noticeCopy ? (
     <Dialog
-      title={notice.title}
-      body={notice.body}
+      title={noticeCopy.title}
+      body={noticeCopy.body}
       kind="notice"
       okLabel={t.dialog.ok}
       onClose={() => setNotice(null)}
@@ -301,7 +309,7 @@ export function ReportsView(props: {
   // ---- report reader ------------------------------------------------
   if (report) {
     const meta = outcomeMeta[report.outcome] ?? outcomeMeta.partial;
-    // findings carry keys –” translate; fall back to the backend's English text
+    // findings carry keys - translate; fall back to the backend's English text
     return (
       <div className="reports">
         <div className="report-back-row">
@@ -329,7 +337,7 @@ export function ReportsView(props: {
           </div>
         </div>
 
-        {/* findings –” translated from engine keys */}
+        {/* findings - translated from engine keys */}
         {report.findings.length > 0 ? (
           <section className="report-section">
             <h3>{t.whatWeFound}</h3>
@@ -359,7 +367,7 @@ export function ReportsView(props: {
           </section>
         )}
 
-        {/* key moments –” composed in the user's language from raw facts,
+        {/* key moments - composed in the user's language from raw facts,
             behind the same toggle as the monitor feed */}
         <section className="report-section">
           <h3>{t.keyMoments}</h3>
@@ -391,7 +399,7 @@ export function ReportsView(props: {
           ) : null}
         </section>
 
-        {/* metrics in plain language –” composed from machine keys + numbers */}
+        {/* metrics in plain language - composed from machine keys + numbers */}
         {report.metrics_summary.length > 0 ? (
           <section className="report-section">
             <h3>{t.theNumbers}</h3>
@@ -450,7 +458,7 @@ export function ReportsView(props: {
           <EmptyState
             icon={<FileWarning size={18} />}
             title={t.dialog.somethingWrong}
-            hint={loadFailed}
+            hint={toErrorBody(loadFailed, t)}
           />
         </>
       ) : entries === null ? (
@@ -559,7 +567,7 @@ export function ReportsView(props: {
         </div>
       ) : null}
 
-      {/* delete confirmation –” the unified Dialog component */}
+      {/* delete confirmation - the unified Dialog component */}
       {confirmDelete ? (
         <Dialog
           title={t.dialog.deleteTitle}
@@ -575,7 +583,7 @@ export function ReportsView(props: {
         />
       ) : null}
 
-      {/* delete-all confirmation –” same Dialog, dynamic count in the body */}
+      {/* delete-all confirmation - same Dialog, dynamic count in the body */}
       {confirmDeleteAll ? (
         <Dialog
           title={t.dialog.deleteAllTitle}
@@ -603,7 +611,10 @@ export function ReportsView(props: {
 /** the APP_DIALOG_OPEN_EVENT subscription for the notice (a tiny
  *  component so the effect's deps stay honest without dragging the whole
  *  view into it) */
-function NoticeYield(props: { notice: Notice | null; setNotice: (v: Notice | null) => void }) {
+function NoticeYield(props: {
+  notice: { kind: "error"; raw: string } | { kind: "missing" } | null;
+  setNotice: (v: { kind: "error"; raw: string } | { kind: "missing" } | null) => void;
+}) {
   const { notice, setNotice } = props;
   useEffect(() => {
     if (!notice) return;

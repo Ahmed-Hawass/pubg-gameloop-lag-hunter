@@ -2,11 +2,12 @@
 // reports, deep-links resolve (or say so), deletion is always confirmed
 // and reported back, and a failed list is a page state, never a modal.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
+import { ar } from "../locales/ar";
 import { ReportsView } from "../views/ReportsView";
 import type { FriendlyReport, SessionEntry } from "../bridge";
 
@@ -24,9 +25,22 @@ vi.mock("../bridge", () => ({
   api: apiMock,
 }));
 
-vi.mock("../i18n", () => ({
-  useLang: () => ({ t: en, lang: "en", setting: "en", setLanguage: vi.fn() }),
+const langMock = vi.hoisted(() => ({
+  current: null as unknown as {
+    t: typeof en;
+    lang: "en" | "ar";
+    setting: "en" | "ar";
+    setLanguage: () => void;
+  },
 }));
+
+vi.mock("../i18n", () => ({
+  useLang: () => langMock.current,
+}));
+
+beforeEach(() => {
+  langMock.current = { t: en, lang: "en", setting: "en", setLanguage: vi.fn() };
+});
 
 const entries: SessionEntry[] = [
   {
@@ -76,18 +90,22 @@ function open(props: Partial<React.ComponentProps<typeof ReportsView>> = {}, hou
   // each test presets its own sessionEntries answers BEFORE opening:
   // the list identity matters (a same-reference re-read bails out of
   // rendering, exactly like production re-reads from disk)
-  render(
-    React.createElement(ReportsView, {
-      openId: null,
-      onOpened,
-      onDeleted,
-      onDeletedAll,
-      runningSessionId: null,
-      active: true,
-      ...props,
-    }),
-  );
-  return { onOpened, onDeleted, onDeletedAll };
+  const viewProps: React.ComponentProps<typeof ReportsView> = {
+    openId: null,
+    onOpened,
+    onDeleted,
+    onDeletedAll,
+    runningSessionId: null,
+    active: true,
+    ...props,
+  };
+  const view = render(React.createElement(ReportsView, viewProps));
+  return {
+    onOpened,
+    onDeleted,
+    onDeletedAll,
+    rerender: () => view.rerender(React.createElement(ReportsView, viewProps)),
+  };
 }
 
 // a leftover once-queue would answer the NEXT test's clicks: mockReset
@@ -375,5 +393,48 @@ describe("ReportsView", () => {
     expect(document.querySelector(".dialog-overlay")).toBeTruthy();
     await user.click(screen.getByText(en.dialog.ok));
     expect(screen.queryByText(en.dialog.unknownErrorBody("RPT_NO_SHELL"))).toBeNull();
+  });
+
+  it("re-localizes a failed list after a language switch", async () => {
+    apiMock.sessionEntries.mockRejectedValue("RPT_LIST_DOWN");
+    const { rerender } = open();
+    await screen.findByText(en.dialog.unknownErrorBody("RPT_LIST_DOWN"));
+    langMock.current = { t: ar, lang: "ar", setting: "ar", setLanguage: vi.fn() };
+    rerender();
+    expect(await screen.findByText(ar.dialog.unknownErrorBody("RPT_LIST_DOWN"))).toBeTruthy();
+    expect(screen.queryByText(en.dialog.unknownErrorBody("RPT_LIST_DOWN"))).toBeNull();
+    expect(screen.getByText(ar.dialog.somethingWrong)).toBeTruthy();
+  });
+
+  it("re-localizes an open action notice after a language switch", async () => {
+    const user = userEvent.setup();
+    apiMock.sessionEntries.mockResolvedValue(entries);
+    apiMock.loadReport.mockResolvedValue(report);
+    apiMock.openPath.mockRejectedValue("RPT_NO_SHELL");
+    const { rerender } = open();
+    await screen.findByText("2026-09-25 10:00");
+    await user.click(
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
+    );
+    await screen.findByText(en.sessionReport);
+    await user.click(screen.getByRole("button", { name: en.openReportFile }));
+    await screen.findByText(en.dialog.unknownErrorBody("RPT_NO_SHELL"));
+    langMock.current = { t: ar, lang: "ar", setting: "ar", setLanguage: vi.fn() };
+    rerender();
+    expect(await screen.findByText(ar.dialog.unknownErrorBody("RPT_NO_SHELL"))).toBeTruthy();
+    expect(screen.queryByText(en.dialog.unknownErrorBody("RPT_NO_SHELL"))).toBeNull();
+    expect(screen.getByText(ar.dialog.somethingWrong)).toBeTruthy();
+  });
+
+  it("re-localizes the missing-session notice after a language switch", async () => {
+    apiMock.sessionEntries
+      .mockResolvedValueOnce([...entries])
+      .mockResolvedValueOnce([...entries]);
+    const { rerender } = open({ openId: "gone" });
+    await screen.findByText(en.reportNotFound);
+    langMock.current = { t: ar, lang: "ar", setting: "ar", setLanguage: vi.fn() };
+    rerender();
+    expect(await screen.findByText(ar.reportNotFound)).toBeTruthy();
+    expect(screen.queryByText(en.reportNotFound)).toBeNull();
   });
 });

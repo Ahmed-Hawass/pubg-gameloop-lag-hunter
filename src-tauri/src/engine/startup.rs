@@ -11,7 +11,7 @@
 // elevation, ever. All registry work is in-process winreg (milliseconds,
 // like tweaks) - PowerShell has no place here.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Where one entry lives (machine keys for the UI contract).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,6 +461,25 @@ fn filetime_from_unix_secs(secs: u64) -> [u8; 8] {
     (secs.saturating_add(11644473600).saturating_mul(10_000_000)).to_le_bytes()
 }
 
+/// Bound on a startup shortcut read: real .lnk files are a few KB; a
+/// planted multi-GB shortcut must read as no target, never exhaust memory
+/// (panic = abort would take the app with it).
+const MAX_LNK_BYTES: u64 = 1024 * 1024;
+
+/// Bounded .lnk read for the startup folder scan. None when missing,
+/// oversized, or unreadable.
+fn read_lnk_bounded(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let mut limited = file.take(MAX_LNK_BYTES + 1);
+    let mut buf = Vec::new();
+    limited.read_to_end(&mut buf).ok()?;
+    if buf.len() as u64 > MAX_LNK_BYTES {
+        return None;
+    }
+    Some(buf)
+}
+
 /// Startup-folder shortcuts (*.lnk) from both folders. The overlay name is
 /// the file name; the display name is its stem.
 fn folder_entries() -> Vec<StartupEntry> {
@@ -495,7 +514,7 @@ fn folder_entries() -> Vec<StartupEntry> {
                 .and_then(|n| n.to_str())
                 .unwrap_or(&file_name)
                 .to_string();
-            let target = std::fs::read(&path).ok().and_then(|b| lnk_target(&b));
+            let target = read_lnk_bounded(&path).and_then(|b| lnk_target(&b));
             let (enabled, locked) = overlay_state(source, &file_name);
             out.push(StartupEntry {
                 id: format!("{}:{file_name}", source.as_str()),
@@ -916,5 +935,22 @@ mod tests {
         assert_eq!(lnk_target(&[0u8; 10]), None);
         assert_eq!(lnk_target(&[0x4Du8; 76]), None);
         assert_eq!(lnk_target(&b[..80]), None);
+    }
+
+    #[test]
+    fn lnk_read_is_bounded() {
+        let dir = std::env::temp_dir().join(format!("lh-lnk-bound-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let small = dir.join("small.lnk");
+        std::fs::write(&small, b"short").unwrap();
+        assert_eq!(read_lnk_bounded(&small).as_deref(), Some(&b"short"[..]));
+        let big = dir.join("big.lnk");
+        let file = std::fs::File::create(&big).unwrap();
+        file.set_len(MAX_LNK_BYTES + 1).unwrap();
+        drop(file);
+        assert!(read_lnk_bounded(&big).is_none());
+        assert!(read_lnk_bounded(&dir.join("missing.lnk")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

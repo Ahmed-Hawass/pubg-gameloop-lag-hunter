@@ -30,7 +30,7 @@ LAG HUNTER
 PUBG GameLoop Lag Hunter 2.0.4: headless scan, 10 min (Ctrl+C stops, partial saves)
 t+07s  samples=1  game  cpu=26  Ok
 ...
-done: 600 samples, 3 lag spike(s)
+done: 600 samples, 3s of lag
 report: %LOCALAPPDATA%\LagHunter\sessions\session-...\report.md
 ```
 
@@ -38,10 +38,12 @@ Rules that match the GUI: the game must be running first (same refusal
 otherwise), minimizing pauses GPU monitoring, Ctrl+C stops and saves the
 partial report instead of dropping it, and a CLI scan shows up in the
 Reports tab (one sessions folder for both). Exit codes: `0` healthy, `1`
-usage or start failure, `2` engine broken. Sessions with a `(running)`
-marker belong to a scan in flight (the GUI app's included). For scripts,
-`report latest --json` prints stable machine-keyed fields. Output is
-English only (console code pages mangle Arabic).
+usage or start failure, `2` engine broken or the report failed to save.
+Sessions with a `(running)` marker belong to a scan in flight (the GUI
+app's included). `report latest` picks the newest entry from the same
+list `sessions` shows, skipping a fresh folder that has no summary yet.
+For scripts, `report latest --json` prints stable machine-keyed fields.
+Output is English only (console code pages mangle Arabic).
 
 ## Distribution (winget, planned)
 

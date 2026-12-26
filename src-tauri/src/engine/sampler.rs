@@ -45,11 +45,14 @@ mod windows_sys_job {
     struct BasicLimitInformation {
         per_process_user_time_limit: i64,
         per_job_user_time_limit: i64,
+        /// JOB_OBJECT_LIMIT_* flags - KILL_ON_JOB_CLOSE lives here; this MUST
+        /// stay in the Windows struct's order (before the two work-set
+        /// sizes), or the kernel reads the flag word from the wrong offset
+        /// and KILL_ON_JOB_CLOSE is silently never set.
+        limit_flags: u32,
         minimum_working_set_size: usize,
         maximum_working_set_size: usize,
         active_process_limit: u32,
-        /// JOB_OBJECT_LIMIT_* flags - KILL_ON_JOB_CLOSE lives here
-        limit_flags: u32,
         affinity: usize,
         priority_class: u32,
         scheduling_class: u32,
@@ -84,6 +87,7 @@ mod windows_sys_job {
             hJob: *mut core::ffi::c_void,
             hProcess: *mut core::ffi::c_void,
         ) -> i32;
+        fn CloseHandle(hObject: *mut core::ffi::c_void) -> i32;
     }
 
     pub struct Job {
@@ -112,12 +116,20 @@ mod windows_sys_job {
                 // the ONE limit that matters: when our process handle is
                 // gone (even via abort), the kernel reaps every child.
                 info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                let _ = SetInformationJobObject(
+                let ok = SetInformationJobObject(
                     handle,
                     JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
                     (&mut info as *mut ExtendedLimitInformation).cast(),
                     std::mem::size_of::<ExtendedLimitInformation>() as u32,
                 );
+                if ok == 0 {
+                    // fail soft: a handle without the kill-on-close limit
+                    // would look usable while never reaping children
+                    let _ = CloseHandle(handle);
+                    return Job {
+                        handle: std::ptr::null_mut(),
+                    };
+                }
                 Job { handle }
             }
         }
@@ -131,6 +143,36 @@ mod windows_sys_job {
             unsafe {
                 let _ = AssignProcessToJobObject(self.handle, child.as_raw_handle().cast());
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::mem::offset_of;
+
+        #[test]
+        fn extended_limit_matches_the_windows_abi() {
+            assert_eq!(offset_of!(BasicLimitInformation, limit_flags), 16);
+            assert_eq!(
+                offset_of!(BasicLimitInformation, minimum_working_set_size),
+                24
+            );
+            assert_eq!(offset_of!(BasicLimitInformation, active_process_limit), 40);
+            assert_eq!(offset_of!(BasicLimitInformation, affinity), 48);
+            if cfg!(target_pointer_width = "64") {
+                assert_eq!(std::mem::size_of::<ExtendedLimitInformation>(), 144);
+            }
+        }
+
+        #[test]
+        fn create_yields_a_usable_job_handle() {
+            let job = Job::create();
+            assert!(
+                !job.handle.is_null(),
+                "the kill-on-close job must be created"
+            );
+            let _ = unsafe { CloseHandle(job.handle) };
         }
     }
 }
@@ -907,8 +949,19 @@ pub const GAMELOOP_PROC_NAMES: [&str; 11] = [
     "GLABoxHeadless",
 ];
 
+/// Strip a trailing `.exe` in any case (Windows names can arrive as
+/// `MSEDGEWEBVIEW2.EXE`). Non-ASCII-safe: only strips when the last four
+/// bytes are ASCII `.exe`, so the slice is always a char boundary.
+pub(crate) fn strip_exe_suffix(name: &str) -> &str {
+    if name.len() >= 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(b".exe") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    }
+}
+
 pub fn is_gameloop_process(name: &str) -> bool {
-    let base = name.trim_end_matches(".exe");
+    let base = strip_exe_suffix(name);
     GAMELOOP_PROC_NAMES.iter().any(|p| {
         p.eq_ignore_ascii_case(base)
             || base
@@ -1181,6 +1234,34 @@ pub fn query_game_visible() -> Option<bool> {
     None
 }
 
+/// Parse `nvidia-smi --query-gpu=clocks.max.gr,clocks.max.mem
+/// --format=csv,noheader,nounits` output. The query prints ONE LINE PER
+/// GPU, so a multi-GPU machine yields several "gr, mem" lines; taking the
+/// maximum of each column keeps the reference valid for whichever GPU
+/// the sampler last read (the old single-line split failed to parse any
+/// multi-GPU output and disabled gpu_clock_low entirely).
+fn parse_gpu_max_clocks(text: &str) -> Option<(f64, f64)> {
+    let mut best: Option<(f64, f64)> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut it = line.split(',');
+        let Some(gr) = it.next().and_then(|v| v.trim().parse::<f64>().ok()) else {
+            continue;
+        };
+        let Some(mem) = it.next().and_then(|v| v.trim().parse::<f64>().ok()) else {
+            continue;
+        };
+        best = Some(match best {
+            Some((g, m)) => (g.max(gr), m.max(mem)),
+            None => (gr, mem),
+        });
+    }
+    best
+}
+
 /// GPU max clocks (gr, mem) - called once at session start.
 pub fn query_gpu_max_clocks() -> Option<(f64, f64)> {
     let out = super::sampler::output_tracked(
@@ -1196,10 +1277,7 @@ pub fn query_gpu_max_clocks() -> Option<(f64, f64)> {
     )
     .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
-    let mut it = text.trim().split(',');
-    let gr = it.next()?.trim().parse().ok()?;
-    let mem = it.next()?.trim().parse().ok()?;
-    Some((gr, mem))
+    parse_gpu_max_clocks(&text)
 }
 
 /// ISO-8601 timestamp with milliseconds, LOCAL time (same fixed format as
@@ -1757,6 +1835,27 @@ mod tests {
         let _sessionnum = parts.next();
         let mem = parts.next().unwrap().trim_matches('"').replace(',', "");
         assert!(mem.starts_with("117000"));
+    }
+
+    #[test]
+    fn strip_exe_suffix_handles_any_case() {
+        assert_eq!(strip_exe_suffix("msedgewebview2.exe"), "msedgewebview2");
+        assert_eq!(strip_exe_suffix("MSEDGEWEBVIEW2.EXE"), "MSEDGEWEBVIEW2");
+        assert_eq!(strip_exe_suffix("GameLoop.Exe"), "GameLoop");
+        assert_eq!(strip_exe_suffix("GameLoop"), "GameLoop");
+        assert_eq!(strip_exe_suffix("app.exe.bak"), "app.exe.bak");
+        assert_eq!(strip_exe_suffix(".exe"), "");
+        assert_eq!(strip_exe_suffix(""), "");
+    }
+
+    #[test]
+    fn gpu_max_clocks_parses_multiple_gpu_lines() {
+        // nvidia-smi prints one line per GPU on multi-GPU machines
+        let multi = "1500, 7000\r\n2100, 9000\r\n";
+        assert_eq!(parse_gpu_max_clocks(multi), Some((2100.0, 9000.0)));
+        assert_eq!(parse_gpu_max_clocks("1800, 8000\n"), Some((1800.0, 8000.0)));
+        assert_eq!(parse_gpu_max_clocks(""), None);
+        assert_eq!(parse_gpu_max_clocks("N/A, N/A"), None);
     }
 
     #[test]
