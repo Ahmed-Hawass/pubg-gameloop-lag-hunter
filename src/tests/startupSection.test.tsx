@@ -66,9 +66,16 @@ describe("StartupSection", () => {
     expect(
       screen.getByRole("button", { name: `${en.startupDisable} Discord` }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: `${en.startupEnable} Vendor` }),
-    ).toBeTruthy();
+    const disable = screen.getByRole("button", { name: `${en.startupDisable} Discord` });
+    const enable = screen.getByRole("button", { name: `${en.startupEnable} Vendor` });
+    // the enabled state (click = safe disable) stays neutral; the disabled
+    // state (click = enable, adds boot cost) wears the warning action tint
+    expect(disable.className).toContain("startup-state");
+    expect(disable.className).not.toContain("startup-act");
+    expect(disable.className).not.toContain("proc-end");
+    expect(enable.className).toContain("startup-state");
+    expect(enable.className).toContain("startup-act");
+    expect(enable.className).not.toContain("proc-end");
     // rows carry no (?) hint buttons anywhere
     expect(screen.queryByRole("button", { name: /About / })).toBeNull();
   });

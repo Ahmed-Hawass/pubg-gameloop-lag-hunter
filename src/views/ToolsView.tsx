@@ -18,15 +18,7 @@ import { StorageSection } from "./tools/StorageSection";
 import { SweepSection } from "./tools/SweepSection";
 import { cleanupMb, cleanupWhen, summarizePagefile, summarizeTweaks } from "./tools/summary";
 import { useHour12 } from "../useHour12";
-import { useSpotTheme } from "./tools/useSpotTheme";
-import spotGamingDark from "../assets/spot-gaming-dark.svg?url";
-import spotGamingLight from "../assets/spot-gaming-light.svg?url";
-import spotPagefileDark from "../assets/spot-page-file-dark.svg?url";
-import spotPagefileLight from "../assets/spot-page-file-light.svg?url";
-import spotCleanupDark from "../assets/spot-clean-temp-dark.svg?url";
-import spotCleanupLight from "../assets/spot-clean-temp-light.svg?url";
-import spotStorageDark from "../assets/spot-storage-dark.svg?url";
-import spotStorageLight from "../assets/spot-storage-light.svg?url";
+import { Spot } from "../components/spots/Spot";
 
 type ToolCard = "gaming" | "storage" | "pagefile" | "cleanup";
 
@@ -46,7 +38,6 @@ export function ToolsView(props: {
 }) {
   const { active, toolOpenId, onToolOpened, onCleaningChange, showUnsupported, onShowUnsupported } = props;
   const { t, lang } = useLang();
-  const spotTheme = useSpotTheme();
   /** OS clock convention for the history line (null until the read
       lands: raw 24-hour meanwhile, the stored truth itself) */
   const hour12 = useHour12();
@@ -286,13 +277,7 @@ export function ToolsView(props: {
           ref={gamingCardRef}
           onClick={() => setOpenCard("gaming")}
         >
-          <img
-            className="tool-spot"
-            src={spotTheme === "light" ? spotGamingLight : spotGamingDark}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-          />
+          <Spot name="gaming" />
           <span className="tool-title-row">
             <span className="tool-title">{t.toolGamingTweaks}</span>
           </span>
@@ -308,13 +293,7 @@ export function ToolsView(props: {
           ref={pagefileCardRef}
           onClick={() => setOpenCard("pagefile")}
         >
-          <img
-            className="tool-spot"
-            src={spotTheme === "light" ? spotPagefileLight : spotPagefileDark}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-          />
+          <Spot name="page-file" />
           <span className="tool-title-row">
             <span className="tool-title">{t.tweakPfTitle}</span>
           </span>
@@ -330,13 +309,7 @@ export function ToolsView(props: {
           ref={cleanupCardRef}
           onClick={() => setOpenCard("cleanup")}
         >
-          <img
-            className="tool-spot"
-            src={spotTheme === "light" ? spotCleanupLight : spotCleanupDark}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-          />
+          <Spot name="clean-temp" />
           <span className="tool-title-row">
             <span className="tool-title">{t.toolCleanup}</span>
           </span>
@@ -357,13 +330,7 @@ export function ToolsView(props: {
           ref={storageCardRef}
           onClick={() => setOpenCard("storage")}
         >
-          <img
-            className="tool-spot"
-            src={spotTheme === "light" ? spotStorageLight : spotStorageDark}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-          />
+          <Spot name="storage" />
           <span className="tool-title-row">
             <span className="tool-title">{t.toolStorage}</span>
           </span>

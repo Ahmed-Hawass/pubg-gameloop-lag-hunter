@@ -155,8 +155,8 @@ export function GamingSection(props: {
     );
   }
 
-  /** one row per tweak: the attention section and the full archive
-      render the SAME SwitchRow below (edit once, both follow). A row
+  /** one row per tweak: the attention section and the remaining-settings
+      archive render the SAME SwitchRow below (edit once, both follow). A row
       counts as needing attention only when rendered AND off: hidden
       rows do not exist, disabled rows wait on GameLoop. */
   type TweakRow = { id: string; off: boolean; el: ReactNode };
@@ -468,13 +468,13 @@ export function GamingSection(props: {
         />
       ) : null}
 
-      {/* featured off-rows: the same rows as the archive below,
-          repeated deliberately (summary + archive, not instead of it) */}
+      {/* featured off-rows above the remaining ones: each row renders once,
+          either as a warning or in the archive below */}
       {/* hidden until read: a feature the Windows build lacks stays
           hidden - a dead switch must never be shown */}
       <SummaryArchive
         warnTitle={t.checkWarnBadge}
-        archiveTitle={t.tweakAllTweaks}
+        archiveTitle={t.tweakOtherTweaks}
         warn={offRows.map((r) => ({ id: r.id, el: r.el }))}
         all={rows.map((r) => ({ id: r.id, el: r.el }))}
         tail={unsupported.map((r) => (

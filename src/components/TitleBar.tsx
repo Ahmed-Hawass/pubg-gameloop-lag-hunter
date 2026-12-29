@@ -7,7 +7,6 @@
 // and runs the exit gate there, so a running scan survives dismissing the window.
 
 import { useEffect, useRef, useState } from "react";
-import { Minus, PictureInPicture2, Square, X } from "lucide-react";
 import {
   hideWindow,
   isWindowMaximized,
@@ -21,6 +20,68 @@ import {
 import { Tip } from "./components";
 import { useLang } from "../i18n";
 import appIcon from "../assets/app-icon.png";
+
+/** Standard Windows 11 caption glyphs: 10x10 viewBox, 1px strokes, drawn
+ *  at 10px so the dash, the box, the overlapping restore pair, and the X
+ *  match the OS caption weight (Lucide's 24px grid read as oversized). */
+function MinimizeGlyph() {
+  return (
+    <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" focusable="false">
+      <path d="M0 5.5h10" fill="none" stroke="currentColor" strokeWidth="1" />
+    </svg>
+  );
+}
+
+function MaximizeGlyph() {
+  return (
+    <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" focusable="false">
+      <rect
+        x="0.5"
+        y="0.5"
+        width="9"
+        height="9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+      />
+    </svg>
+  );
+}
+
+function RestoreGlyph() {
+  return (
+    <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" focusable="false">
+      <path
+        d="M2.5 2.5V0.5H9.5V7.5H7.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+      />
+      <rect
+        x="0.5"
+        y="2.5"
+        width="7"
+        height="7"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+      />
+    </svg>
+  );
+}
+
+function CloseGlyph() {
+  return (
+    <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" focusable="false">
+      <path
+        d="M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+      />
+    </svg>
+  );
+}
 
 export function TitleBar(props: {
   version: string;
@@ -144,7 +205,7 @@ export function TitleBar(props: {
               });
             }}
           >
-            <Minus size={13} />
+            <MinimizeGlyph />
           </button>
         </Tip>
         <Tip text={maximized ? t.restore : t.maximize}>
@@ -158,7 +219,7 @@ export function TitleBar(props: {
               });
             }}
           >
-            {maximized ? <PictureInPicture2 size={13} /> : <Square size={13} />}
+            {maximized ? <RestoreGlyph /> : <MaximizeGlyph />}
           </button>
         </Tip>
         <Tip text={t.hideToTray}>
@@ -171,7 +232,7 @@ export function TitleBar(props: {
               });
             }}
           >
-            <X size={13} />
+            <CloseGlyph />
           </button>
         </Tip>
       </div>

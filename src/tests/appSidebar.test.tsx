@@ -1,6 +1,5 @@
-// tests/appSidebar.test.tsx - the shell rail contract: tabs report
-// clicks back (the shell clears deep-links), the active tab announces
-// itself, and the collapse control flips.
+// tests/appSidebar.test.tsx - the fixed rail contract: tabs report clicks
+// back, the active tab announces itself, and there is no collapse control.
 
 import { describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -18,21 +17,18 @@ const tabs = [
 function open(over: Partial<React.ComponentProps<typeof AppSidebar>> = {}) {
   const onSelect = vi.fn();
   const onAbout = vi.fn();
-  const onToggleSidebar = vi.fn();
   render(
     React.createElement(AppSidebar, {
       t: en,
       tabs,
       view: "monitor",
-      collapsed: false,
       updateInfo: null,
       onSelect,
       onAbout,
-      onToggleSidebar,
       ...over,
     }),
   );
-  return { onSelect, onAbout, onToggleSidebar };
+  return { onSelect, onAbout };
 }
 
 describe("AppSidebar", () => {
@@ -46,13 +42,25 @@ describe("AppSidebar", () => {
     );
   });
 
-  it("opens About and flips the collapse control", async () => {
+  it("opens About and marks it current", async () => {
     const user = userEvent.setup();
-    const { onAbout, onToggleSidebar } = open();
+    const { onAbout } = open();
     await user.click(screen.getByText(en.about));
     expect(onAbout).toHaveBeenCalledOnce();
-    await user.click(screen.getByText(en.collapseMenu));
-    expect(onToggleSidebar).toHaveBeenCalledOnce();
+    cleanup();
+    open({ view: "about" });
+    expect(screen.getByText(en.about).closest("button")!.getAttribute("aria-current")).toBe(
+      "page",
+    );
+  });
+
+  it("always shows labels and never renders a collapse control", () => {
+    open();
+    expect(screen.getByText(en.monitor)).toBeTruthy();
+    expect(screen.getByText(en.tools)).toBeTruthy();
+    expect(screen.getByText(en.about)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /collapse|expand/i })).toBeNull();
+    expect(document.querySelector(".sb-collapse, .sb-spacer, .is-collapsed")).toBeNull();
   });
 
   it("shows the update dot everywhere except About itself", () => {
@@ -70,23 +78,5 @@ describe("AppSidebar", () => {
     cleanup();
     open({ updateInfo: info, view: "about" });
     expect(document.querySelector(".sb-dot")).toBeNull();
-  });
-
-  it("names the collapse control in both states", () => {
-    open({ collapsed: false });
-    const expanded = screen.getByRole("button", { name: en.collapseMenu });
-    expect(expanded.getAttribute("aria-expanded")).toBe("true");
-    cleanup();
-    open({ collapsed: true });
-    const collapsedBtn = screen.getByRole("button", { name: en.expandMenu });
-    expect(collapsedBtn.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("names icon-only tabs when collapsed", () => {
-    open({ collapsed: true });
-    // labels are hidden on the rail: the accessible name rides the
-    // button itself (tooltips are visual-only)
-    expect(screen.getByRole("button", { name: en.monitor })).toBeTruthy();
-    expect(screen.getByRole("button", { name: en.about })).toBeTruthy();
   });
 });

@@ -1,6 +1,7 @@
 // lib.rs - Tauri app shell: commands (UI → engine) and events (engine → UI).
 // The UI is a dumb display: it sends commands and receives pushes. No logic.
 
+pub mod backdrop;
 pub mod engine;
 pub mod snap_overlay;
 pub mod tray;
@@ -701,11 +702,64 @@ fn set_theme(theme: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn set_accent(accent: String) -> Result<String, String> {
+    engine::settings::update(|s| {
+        s.accent = engine::settings::normalize_accent(&accent);
+        s.accent.clone()
+    })
+}
+
+#[tauri::command]
 fn set_sidebar_collapsed(collapsed: bool) -> Result<bool, String> {
     engine::settings::update(|s| {
         s.sidebar_collapsed = collapsed;
         s.sidebar_collapsed
     })
+}
+
+/// Windows system accent as #rrggbb (DWM AccentColor), None when unreadable.
+#[tauri::command]
+fn system_accent_color() -> Option<String> {
+    backdrop::accent_color_hex()
+}
+
+/// Apply the OS window material (Mica on Win11 22H2+, Acrylic on Win10
+/// 1809+) for the resolved theme and report whether it is live. Anything
+/// less than a proven material clears the effect and keeps the solid UI.
+#[tauri::command]
+fn set_window_backdrop(win: tauri::WebviewWindow, theme: String) -> bool {
+    apply_window_backdrop(&win, theme == "light")
+}
+
+fn apply_window_backdrop(win: &tauri::WebviewWindow, light: bool) -> bool {
+    use tauri::window::{Color, Effect, EffectsBuilder};
+    let effects = match backdrop::current_plan(light) {
+        backdrop::Backdrop::None => {
+            let _ = win.set_effects(None::<tauri::utils::config::WindowEffectsConfig>);
+            return false;
+        }
+        backdrop::Backdrop::MicaDark => EffectsBuilder::new().effect(Effect::MicaDark).build(),
+        backdrop::Backdrop::MicaLight => EffectsBuilder::new().effect(Effect::MicaLight).build(),
+        // Acrylic takes a tint instead of Mica's theme-derived material:
+        // the color keeps the Win10 fallback in the right theme family while
+        // the shell stays transparent over it.
+        backdrop::Backdrop::AcrylicDark => EffectsBuilder::new()
+            .effect(Effect::Acrylic)
+            .color(Color(32, 32, 32, 180))
+            .build(),
+        backdrop::Backdrop::AcrylicLight => EffectsBuilder::new()
+            .effect(Effect::Acrylic)
+            .color(Color(243, 243, 243, 180))
+            .build(),
+    };
+    match win.set_effects(effects) {
+        Ok(()) => true,
+        Err(e) => {
+            engine::logging::warn(&format!("set window backdrop failed: {e}"));
+            let _ = win.set_effects(None::<tauri::utils::config::WindowEffectsConfig>);
+            false
+        }
+    }
 }
 
 #[tauri::command]
@@ -1254,6 +1308,9 @@ pub fn run() {
             get_settings,
             set_language,
             set_theme,
+            set_accent,
+            system_accent_color,
+            set_window_backdrop,
             set_sidebar_collapsed,
             finish_onboarding,
             finish_game_advice,

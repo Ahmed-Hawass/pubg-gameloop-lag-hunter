@@ -322,10 +322,16 @@ export const api = {
     invoke<GameLoopInstallationStatus>("game_loop_installation_status"),
   setLanguage: (lang: string) => invoke<string>("set_language", { lang }),
   setTheme: (theme: string) => invoke<string>("set_theme", { theme }),
+  setAccent: (accent: string) => invoke<string>("set_accent", { accent }),
+  /** Windows system accent as #rrggbb (DWM AccentColor); null when unreadable */
+  systemAccentColor: () => invoke<string | null>("system_accent_color"),
+  /** apply Mica (Win11 22H2+) / Acrylic (Win10) to the window for the
+      resolved theme; true only when the OS material is actually live */
+  setWindowBackdrop: (theme: "dark" | "light") =>
+    invoke<boolean>("set_window_backdrop", { theme }),
   /** persist the UI zoom percent (the engine clamps to 80..=125 and
       hands the stored value back, like every other set_* command) */
   setUiZoom: (pct: number) => invoke<number>("set_ui_zoom", { pct }),
-  setSidebarCollapsed: (collapsed: boolean) => invoke<boolean>("set_sidebar_collapsed", { collapsed }),
   finishOnboarding: () => invoke<void>("finish_onboarding"),
   finishGameAdvice: () => invoke<void>("finish_game_advice"),
   finishBackgroundAdvice: () => invoke<void>("finish_background_advice"),
@@ -700,6 +706,8 @@ export interface Settings {
   language: string;
   /** "dark" | "light" | "auto" - "auto" follows the OS theme */
   theme: string;
+  /** "system" | "green" - system accent or the app's primary green */
+  accent: string;
   sidebar_collapsed: boolean;
   /** first-run welcome screen completed */
   onboarding_done: boolean;

@@ -156,8 +156,8 @@ describe("ToolsView gaming switches", () => {
       }),
     );
     await user.click(screen.getByText(en.toolGamingTweaks));
-    // off DVR renders featured plus archive: the page is open either way
-    await screen.findAllByText(en.tweakDvrTitle);
+    // off DVR renders featured: the page is open either way
+    await screen.findByText(en.tweakDvrTitle);
     // hidden rows stay hidden, but the page admits they exist
     expect(screen.queryByText(en.tweakPowerTitle)).toBeNull();
     await user.click(screen.getByText(en.showUnsupportedLink));
@@ -181,8 +181,9 @@ describe("ToolsView gaming switches", () => {
     await waitFor(() => {
       expect(apiMock.setTweak).toHaveBeenCalledWith("dvr", 1);
     });
-    // optimistic flip holds: still on, no failure dialog
-    expect(sw).toHaveAttribute("aria-checked", "false");
+    // optimistic flip holds: the live switch shows off, no failure dialog
+    const live = screen.getByText(en.tweakDvrTitle).closest<HTMLElement>(".switch-row")!;
+    expect(within(live).getByRole("switch")).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByText(en.tweakFailed)).toBeNull();
   });
 
@@ -200,8 +201,9 @@ describe("ToolsView gaming switches", () => {
     const sw = within(row.closest(".switch-row")!).getByRole("switch");
     await user.click(sw);
     await screen.findByText(en.tweakFailed);
-    // rolled back to the pre-flip truth
-    expect(sw).toHaveAttribute("aria-checked", "true");
+    // rolled back to the pre-flip truth (row back in the featured section)
+    const live = screen.getByText(en.tweakDvrTitle).closest<HTMLElement>(".switch-row")!;
+    expect(within(live).getByRole("switch")).toHaveAttribute("aria-checked", "true");
   });
 
   it('refused elevation ("cancelled") rolls back silently', async () => {
@@ -213,7 +215,8 @@ describe("ToolsView gaming switches", () => {
     const sw = within(row.closest(".switch-row")!).getByRole("switch");
     await user.click(sw);
     await waitFor(() => {
-      expect(sw).toHaveAttribute("aria-checked", "true");
+      const live = screen.getByText(en.tweakDvrTitle).closest<HTMLElement>(".switch-row")!;
+      expect(within(live).getByRole("switch")).toHaveAttribute("aria-checked", "true");
     });
     expect(screen.queryByText(en.tweakFailed)).toBeNull();
     expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();

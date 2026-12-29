@@ -113,6 +113,37 @@ describe("TitleBar", () => {
     expect(apiMock.toggleMaximizeWindow).not.toHaveBeenCalled();
   });
 
+  it("draws standard 10px caption glyphs and swaps maximize for restore", async () => {
+    const resizers: Array<() => void> = [];
+    apiMock.isWindowMaximized.mockResolvedValue(false);
+    apiMock.onWindowResized.mockImplementation((cb: () => void) => {
+      resizers.push(cb);
+      return Promise.resolve(() => {});
+    });
+    apiMock.syncSnapOverlay.mockResolvedValue(undefined);
+    apiMock.onSnapOverlay.mockResolvedValue(() => {});
+    render(React.createElement(TitleBar, { version: "1.6.0" }));
+    await screen.findByText("v1.6.0");
+    const min = screen.getByRole("button", { name: en.minimize }).querySelector("svg")!;
+    const max = screen.getByRole("button", { name: en.maximize }).querySelector("svg")!;
+    const close = screen.getByRole("button", { name: en.hideToTray }).querySelector("svg")!;
+    for (const svg of [min, max, close]) {
+      expect(svg.getAttribute("viewBox")).toBe("0 0 10 10");
+      expect(svg.getAttribute("class")).toBeNull();
+    }
+    const maxMarkup = max.innerHTML;
+    apiMock.isWindowMaximized.mockResolvedValue(true);
+    await act(async () => {
+      resizers.forEach((cb) => cb());
+    });
+    const restore = await screen.findByRole("button", { name: en.restore });
+    const restoreSvg = restore.querySelector("svg")!;
+    expect(restoreSvg.getAttribute("viewBox")).toBe("0 0 10 10");
+    // restore is two overlapping squares, never the maximize box again
+    expect(restoreSvg.innerHTML).not.toBe(maxMarkup);
+    expect(restoreSvg.querySelectorAll("rect")).toHaveLength(1);
+  });
+
   it("X hides the window to the tray instead of quitting", async () => {
     open();
     await screen.findByText("v1.6.0");

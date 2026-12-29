@@ -79,6 +79,10 @@ export function ReportsView(props: {
     laggy: { label: t.lagCaptured, tone: "bad" },
     partial: { label: t.partial, tone: "warn" },
   };
+  /** a partial scan is interrupted, so its badge says so even when it
+      also captured spikes; other outcomes keep the spike count */
+  const outcomeBadge = (outcome: string, spikes: number, meta: { label: string }) =>
+    outcome !== "partial" && spikes > 0 ? t.spikeCount(spikes) : meta.label;
 
   /** LOAD failures (the list itself) are a PAGE state: EmptyState + retry,
       per the app's one-modal-surface rule - an action failure must never
@@ -312,7 +316,18 @@ export function ReportsView(props: {
     // findings carry keys - translate; fall back to the backend's English text
     return (
       <div className="reports">
-        <div className="report-back-row">
+        <div className="section-top">
+          <div className="page-head">
+            <span className="page-head-text">
+              <span className="page-head-title">{t.sessionReport}</span>
+              <span className="page-head-sub">
+                {report.date} · {fmtListDur(report.duration_sec, { m: t.minUnit, s: t.secUnit })} · {t.sampleCount(report.samples)}
+              </span>
+            </span>
+            <div className={`badge report-badge badge-${meta.tone}`}>
+              {outcomeBadge(report.outcome, report.lag_spikes, meta)}
+            </div>
+          </div>
           <button
             className="focus-ring-inset back-btn"
             onClick={() => {
@@ -323,18 +338,6 @@ export function ReportsView(props: {
             <ArrowLeft size={16} aria-hidden="true" />
             {t.allSessions}
           </button>
-        </div>
-
-        <div className="card report-head">
-          <div className="report-head-title">
-            <h2>{t.sessionReport}</h2>
-            <p>
-              {report.date} · {fmtListDur(report.duration_sec, { m: t.minUnit, s: t.secUnit })} · {report.samples} {t.samples}
-            </p>
-          </div>
-          <div className={`badge report-badge badge-${meta.tone}`}>
-            {report.lag_spikes > 0 ? t.spikeCount(report.lag_spikes) : meta.label}
-          </div>
         </div>
 
         {/* findings - translated from engine keys */}
@@ -359,11 +362,13 @@ export function ReportsView(props: {
         ) : (
           <section className="report-section">
             <h3>{t.whatWeFound}</h3>
-            <EmptyState
-              icon={<CheckCircle2 size={18} />}
-              title={t.noIssuesCaptured}
-              hint={t.noIssuesCapturedHint}
-            />
+            <div className="card">
+              <EmptyState
+                icon={<CheckCircle2 size={18} />}
+                title={t.noIssuesCaptured}
+                hint={t.noIssuesCapturedHint}
+              />
+            </div>
           </section>
         )}
 
@@ -378,7 +383,7 @@ export function ReportsView(props: {
             onClick={() => setMomentsOpen(!momentsOpen)}
           >
             <ChevronDown size={14} />
-            {momentsOpen ? t.hideEventLog : t.showEventLog}
+            {momentsOpen ? t.hideKeyMoments : t.showKeyMoments}
           </button>
           {momentsOpen ? (
             <ul className="card report-moments">
@@ -510,6 +515,8 @@ export function ReportsView(props: {
                         <CheckCircle2 size={17} />
                       ) : meta.tone === "bad" ? (
                         <AlertTriangle size={17} />
+                      ) : e.outcome === "issues" ? (
+                        <FileWarning size={17} />
                       ) : (
                         <Clock size={17} />
                       )}
@@ -517,11 +524,11 @@ export function ReportsView(props: {
                     <span className="sl-main">
                       <span className="sl-date">{e.date}</span>
                       <span className="sl-sub">
-                        {fmtListDur(e.duration_sec, { m: t.minUnit, s: t.secUnit })} · {e.samples} {t.samples}
+                        {fmtListDur(e.duration_sec, { m: t.minUnit, s: t.secUnit })} · {t.sampleCount(e.samples)}
                       </span>
                     </span>
                     <span className={`badge sl-badge sl-badge-${meta.tone}`}>
-                      {e.lag_spikes > 0 ? t.spikeCount(e.lag_spikes) : meta.label}
+                      {outcomeBadge(e.outcome, e.lag_spikes, meta)}
                     </span>
                   </button>
                   <span className="sl-actions">

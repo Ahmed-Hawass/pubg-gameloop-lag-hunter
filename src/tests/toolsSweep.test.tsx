@@ -67,7 +67,7 @@ async function openSweep(
   await waitFor(() => {
     expect(document.querySelector(".page-head")).toBeTruthy();
   });
-  expect(document.querySelector(".cleanup-idle img.tool-spot")).toBeTruthy();
+  expect(document.querySelector(".cleanup-idle svg.tool-spot")).toBeTruthy();
   expect(apiMock.storageScan).not.toHaveBeenCalled();
 }
 
@@ -90,9 +90,15 @@ describe("ToolsView storage sweep", () => {
     const user = userEvent.setup();
     apiMock.storageScan.mockResolvedValue(cleanupScan());
     await openSweep(user);
-    await user.click(screen.getByText(en.cleanupScan));
+    const scanBtn = screen.getByRole("button", { name: en.cleanupScan });
+    expect(scanBtn.className).toContain("btn-primary");
+    await user.click(scanBtn);
     // machine keys translated, never raw ids
     await screen.findByText(en.cleanupCatUserTemp);
+    // once the scan exists, Scan steps back to ghost so Clean is the primary
+    expect(
+      screen.getByRole("button", { name: en.cleanupRescan }).className,
+    ).toContain("btn-ghost");
     expect(screen.queryByText("user_temp")).toBeNull();
     const ticked = screen.getByRole("checkbox", { name: en.cleanupCatUserTemp });
     expect(ticked).toBeChecked();
@@ -150,6 +156,118 @@ describe("ToolsView storage sweep", () => {
     expect(apiMock.storageClean.mock.calls[0][0]).toEqual(["user_temp"]);
     // the payoff is a measured number, never an estimate
     expect(await screen.findByText(en.cleanupFreed(10))).toBeTruthy();
+    // and the cleaned payoff names what each cleaned place freed
+    expect(screen.getByText(en.cleanupFreedByPlace)).toBeTruthy();
+    const freedRow = document.querySelector(".cleanup-freed-row")!;
+    expect(within(freedRow as HTMLElement).getByText(en.cleanupCatUserTemp)).toBeTruthy();
+    expect(within(freedRow as HTMLElement).getByText("10.0 MB")).toBeTruthy();
+  });
+
+  it("shows each scanning category as it arrives, then swaps to results", async () => {
+    const user = userEvent.setup();
+    let resolveScan!: (v: ReturnType<typeof cleanupScan>) => void;
+    let progress!: (ev: { event: "category"; id: string; index: number; total: number }) => void;
+    apiMock.storageScan.mockImplementation(
+      (cb: (ev: { event: "category"; id: string; index: number; total: number }) => void) =>
+        new Promise<ReturnType<typeof cleanupScan>>((r) => {
+          progress = cb;
+          resolveScan = r;
+        }),
+    );
+    await openSweep(user);
+    await user.click(screen.getByText(en.cleanupScan));
+    await waitFor(() => {
+      expect(apiMock.storageScan).toHaveBeenCalledOnce();
+    });
+    expect(document.querySelector(".cleanup-progress")).toBeTruthy();
+    expect(document.querySelector(".cleanup-working-spot")).toBeTruthy();
+    act(() => progress({ event: "category", id: "user_temp", index: 0, total: 3 }));
+    expect(document.querySelector(".cleanup-step.is-active")?.textContent).toContain(
+      en.cleanupCatUserTemp,
+    );
+    expect(document.querySelectorAll(".cleanup-step")).toHaveLength(3);
+    expect(screen.getByText("1 / 3")).toBeTruthy();
+    act(() => progress({ event: "category", id: "system_temp", index: 1, total: 3 }));
+    const steps = document.querySelectorAll(".cleanup-step");
+    expect(steps[0].className).toContain("is-done");
+    expect(steps[1].className).toContain("is-active");
+    expect(steps[2].className).toContain("is-pending");
+    expect(
+      (document.querySelector(".cleanup-progress-track .progress-fill") as HTMLElement)
+        .style.width,
+    ).toMatch(/^66\.6/);
+    await act(async () => {
+      resolveScan(cleanupScan());
+    });
+    await screen.findByText(en.cleanupReadyToFree);
+    expect(document.querySelector(".cleanup-progress")).toBeNull();
+    expect(document.querySelector(".cleanup-list .cleanup-row")).toBeTruthy();
+  });
+
+  it("rows toggle from their label, their body, and carry a share meter", async () => {
+    const user = userEvent.setup();
+    apiMock.storageScan.mockResolvedValue(cleanupScan());
+    await openSweep(user);
+    await user.click(screen.getByText(en.cleanupScan));
+    await screen.findByText(en.cleanupReadyToFree);
+    const checkbox = screen.getByRole("checkbox", { name: en.cleanupCatUserTemp });
+    const row = checkbox.closest(".cleanup-row")!;
+    expect(checkbox.className).toContain("focus-ring");
+    expect(row.className).toContain("is-selected");
+    expect(row.querySelector(".cleanup-share > span")).toBeTruthy();
+    // clicking the name label unticks it through the real input
+    await user.click(screen.getByText(en.cleanupCatUserTemp));
+    expect(checkbox).not.toBeChecked();
+    expect(row.className).not.toContain("is-selected");
+    // clicking the row body (the size cell) ticks it again
+    await user.click(row.querySelector(".cleanup-size")!);
+    expect(checkbox).toBeChecked();
+    expect(row.className).toContain("is-selected");
+  });
+
+  it("cleaning shows each selected place as a live step until the payoff", async () => {
+    const user = userEvent.setup();
+    let resolveClean!: (v: { id: string; freed_bytes: number | null }[]) => void;
+    let progress!: (ev: { event: "category"; id: string; index: number; total: number }) => void;
+    apiMock.storageScan.mockResolvedValue(cleanupScan());
+    apiMock.storageClean.mockImplementation(
+      (
+        _ids: string[],
+        cb: (ev: { event: "category"; id: string; index: number; total: number }) => void,
+      ) =>
+        new Promise<{ id: string; freed_bytes: number | null }[]>((r) => {
+          progress = cb;
+          resolveClean = r;
+        }),
+    );
+    await openSweep(user);
+    await user.click(screen.getByText(en.cleanupScan));
+    await screen.findByText(en.cleanupReadyToFree);
+    await user.click(screen.getByText(en.cleanupClean));
+    await user.click(
+      within(screen.getByText(en.cleanupConfirmTitle).closest(".dialog-box")!).getByText(
+        en.cleanupClean,
+      ),
+    );
+    await waitFor(() => {
+      expect(apiMock.storageClean).toHaveBeenCalledOnce();
+    });
+    expect(document.querySelector(".cleanup-progress")).toBeTruthy();
+    expect(document.querySelector(".cleanup-step.is-pending")?.textContent).toContain(
+      en.cleanupCatUserTemp,
+    );
+    act(() => progress({ event: "category", id: "user_temp", index: 0, total: 1 }));
+    expect(document.querySelector(".cleanup-step.is-active")?.textContent).toContain(
+      en.cleanupCatUserTemp,
+    );
+    expect(document.querySelector(".cleanup-working-title")?.textContent).toContain(
+      en.cleanupCleaning,
+    );
+    await act(async () => {
+      resolveClean([{ id: "user_temp", freed_bytes: 10485760 }]);
+    });
+    await screen.findByText(en.cleanupCleanedTag);
+    expect(document.querySelector(".cleanup-progress")).toBeNull();
   });
 
   it("idle invites, scanned shows hero plus breakdown, cleaned celebrates", async () => {
@@ -160,7 +278,7 @@ describe("ToolsView storage sweep", () => {
     ]);
     await openSweep(user);
     // idle: spot hero with the mode pills, no list yet
-    expect(document.querySelector(".cleanup-idle img.tool-spot")).toBeTruthy();
+    expect(document.querySelector(".cleanup-idle svg.tool-spot")).toBeTruthy();
     expect(document.querySelector(".cleanup-list")).toBeNull();
     // scanned: selected hero plus one bar segment per measured place
     await user.click(screen.getByText(en.cleanupScan));
@@ -244,6 +362,8 @@ describe("ToolsView storage sweep", () => {
     await screen.findByText(
       `${en.cleanupLast(10, "2026-09-20 14:30")} · ${en.cleanup30d(20)}`,
     );
+    const memory = document.querySelector(".cleanup-memory")!;
+    expect(memory.querySelector("svg.cleanup-memory-ico")).toBeTruthy();
   });
 
   it("a 12-hour machine reads its own convention on the sweep page", async () => {

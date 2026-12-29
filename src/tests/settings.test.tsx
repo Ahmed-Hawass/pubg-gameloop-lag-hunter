@@ -35,6 +35,8 @@ function open(over: Partial<Settings> = {}, zoom = 100) {
       React.createElement(SettingsView, {
         theme: "dark",
         onThemeChange: vi.fn(),
+        accent: "system" as const,
+        onAccentChange: vi.fn(),
         active: true,
         zoom,
         onZoomChange: vi.fn(),
@@ -46,6 +48,14 @@ function open(over: Partial<Settings> = {}, zoom = 100) {
 }
 
 describe("SettingsView language", () => {
+  it("names the page with a standing header and hint above the card", async () => {
+    open();
+    await screen.findByRole("radio", { name: "English" });
+    const head = document.querySelector(".settings-page .page-head");
+    expect(head?.textContent).toContain(en.settings);
+    expect(head?.textContent).toContain(en.settingsHint);
+  });
+
   it("a successful switch persists and re-renders Arabic", async () => {
     const user = userEvent.setup();
     apiMock.setLanguage.mockResolvedValue("ar");
@@ -104,6 +114,8 @@ describe("SettingsView language", () => {
         React.createElement(SettingsView, {
           theme: "dark",
           onThemeChange: vi.fn(),
+          accent: "system" as const,
+          onAccentChange: vi.fn(),
           active,
           zoom: 100,
           onZoomChange: vi.fn(),
@@ -129,6 +141,8 @@ describe("SettingsView language", () => {
         React.createElement(SettingsView, {
           theme: "dark",
           onThemeChange: vi.fn(),
+          accent: "system" as const,
+          onAccentChange: vi.fn(),
           active: true,
           zoom: 100,
           onZoomChange,
@@ -156,6 +170,8 @@ describe("SettingsView language", () => {
         React.createElement(SettingsView, {
           theme: "dark",
           onThemeChange,
+          accent: "system" as const,
+          onAccentChange: vi.fn(),
           active: true,
           zoom: 100,
           onZoomChange: vi.fn(),
@@ -185,6 +201,8 @@ describe("SettingsView language", () => {
         React.createElement(SettingsView, {
           theme: "dark",
           onThemeChange: vi.fn(),
+          accent: "system" as const,
+          onAccentChange: vi.fn(),
           active: true,
           zoom: 100,
           onZoomChange: vi.fn(),
@@ -202,5 +220,33 @@ describe("SettingsView language", () => {
     // the pills report upward (App persists through its own setter,
     // like the theme pills - SettingsView never touches IPC itself)
     expect(onShowUnsupportedChange).toHaveBeenCalledWith(true);
+  });
+
+  it("accent pills report the choice upward", async () => {
+    const user = userEvent.setup();
+    const onAccentChange = vi.fn();
+    render(
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(SettingsView, {
+          theme: "dark",
+          onThemeChange: vi.fn(),
+          accent: "system",
+          onAccentChange,
+          active: true,
+          zoom: 100,
+          onZoomChange: vi.fn(),
+          showUnsupported: false,
+          onShowUnsupportedChange: vi.fn(),
+        }),
+      ),
+    );
+    const seg = await screen.findByRole("radiogroup", { name: en.accentTitle });
+    expect(
+      within(seg).getByRole("radio", { name: en.accentSystem }),
+    ).toHaveAttribute("aria-checked", "true");
+    await user.click(within(seg).getByRole("radio", { name: en.accentGreen }));
+    expect(onAccentChange).toHaveBeenCalledWith("green");
   });
 });

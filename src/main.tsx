@@ -5,7 +5,8 @@ import { LanguageProvider, useLang } from "./i18n";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installNativeBehavior } from "./webBehavior";
 import { api, logFrontendError, setWebviewZoom, showMainWindow } from "./bridge";
-// fonts: subset + base64-inlined (Google Sans latin, Cairo arabic) - first in
+// fonts: Cairo subset + base64-inlined for Arabic; Latin rides the Windows
+// system face Segoe UI Variable - first in
 // the import order so every style that follows resolves against loaded faces;
 // no fontsource fetch, no first-paint swap
 import "./styles/fonts/fonts.css";

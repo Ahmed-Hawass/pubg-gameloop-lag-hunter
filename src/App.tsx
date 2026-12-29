@@ -1,4 +1,4 @@
-// App.tsx - shell: custom title bar + collapsible sidebar + all views.
+// App.tsx - shell: custom title bar + fixed sidebar + all views.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -35,6 +35,7 @@ import { useLang } from "./i18n";
 import { errorDialog } from "./errors";
 import { shouldShowUpdateModal } from "./updateFlow";
 import { resolveTheme, type ThemeSetting } from "./theme";
+import { accentTokens, normalizeAccentSetting, type AccentSetting } from "./accent";
 import { useUiZoom } from "./useUiZoom";
 import { useExitGate } from "./useExitGate";
 import { UpdateModal } from "./components/UpdateModal";
@@ -64,10 +65,10 @@ export default function App() {
   /** per-preference request generations: an older rollback must never
       overwrite a newer choice (only the latest request may revert) */
   const themeReqRef = useRef(0);
+  const accentReqRef = useRef(0);
   const showUnsupportedReqRef = useRef(0);
   const dismissedCardsReqRef = useRef(0);
   const durationReqRef = useRef(0);
-  const sidebarReqRef = useRef(0);
   /** update-announcement gate per version: one in-flight check at a time,
       and a version already presented is never announced twice */
   const updateCheckRef = useRef<string | null>(null);
@@ -82,7 +83,6 @@ export default function App() {
       one-shot, cleared by ToolsView once the landing finishes - the same
       contract as reportOpenId above */
   const [toolOpenId, setToolOpenId] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<boolean | null>(null); // null = loading saved pref
   /** first-run welcome: null = still loading the setting */
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
   /** pre-scan advice ("close background apps"): shows ONCE EVER, the first
@@ -135,6 +135,9 @@ export default function App() {
       document.documentElement.dataset.theme - single source of truth,
       SettingsView only sends changes through onThemeChange below */
   const [themeSetting, setThemeSetting] = useState<ThemeSetting>("auto");
+  /** accent choice: "green" (default) paints the app's primary green
+      through tokens.css, "system" reads the Windows accent (DWM) */
+  const [accentSetting, setAccentSetting] = useState<AccentSetting>("green");
   /** interface zoom percent (fixed ladder in useUiZoom): owned here like
       the theme, so pills and shortcuts share one state; SettingsView
       only sends changes through onZoomChange below */
@@ -215,16 +218,81 @@ export default function App() {
     setDialogKey("settings-write-failed");
   };
 
-  // apply the resolved theme to <html> and follow OS changes while "auto"
+  // apply the resolved theme to <html>, sync the OS window material
+  // (Mica/Acrylic) to it, and follow OS changes while "auto". The solid
+  // surface stays in place unless the backend confirms a live backdrop.
+  // Focus re-runs the plan: Windows transparency/High Contrast can change
+  // while the app sits in the background, so the window must refresh
+  // without a restart.
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: light)");
+    let live = true;
     const apply = () => {
-      document.documentElement.dataset.theme = resolveTheme(themeSetting, mq.matches);
+      const resolved = resolveTheme(themeSetting, mq.matches);
+      document.documentElement.dataset.theme = resolved;
+      void api
+        .setWindowBackdrop(resolved)
+        .then((active) => {
+          if (!live) return;
+          if (active) document.documentElement.dataset.backdrop = "on";
+          else delete document.documentElement.dataset.backdrop;
+        })
+        .catch(() => {
+          if (live) delete document.documentElement.dataset.backdrop;
+        });
     };
     apply();
     mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
+    window.addEventListener("focus", apply);
+    return () => {
+      live = false;
+      mq.removeEventListener("change", apply);
+      window.removeEventListener("focus", apply);
+    };
   }, [themeSetting]);
+
+  // accent: the green default clears the inline override and lets
+  // tokens.css paint its theme-aware brand pair; the system choice marks
+  // the root so tokens.css falls back to the Windows blue, then the DWM
+  // read overrides --accent / --on-accent and their hover/pressed steps
+  // inline when readable. Focus re-reads the DWM color so a Windows accent
+  // change lands live, and an older read can never overwrite a newer one.
+  useEffect(() => {
+    const root = document.documentElement;
+    const style = root.style;
+    if (accentSetting === "green") {
+      root.dataset.accent = "green";
+      style.removeProperty("--accent");
+      style.removeProperty("--on-accent");
+      style.removeProperty("--accent-hover");
+      style.removeProperty("--accent-pressed");
+      return;
+    }
+    root.dataset.accent = "system";
+    let live = true;
+    let seq = 0;
+    const refresh = () => {
+      const req = ++seq;
+      void api
+        .systemAccentColor()
+        .then((hex) => {
+          if (!live || req !== seq) return;
+          const tokens = accentTokens(hex);
+          if (!tokens) return;
+          style.setProperty("--accent", tokens.accent);
+          style.setProperty("--on-accent", tokens.onAccent);
+          style.setProperty("--accent-hover", tokens.hover);
+          style.setProperty("--accent-pressed", tokens.pressed);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [accentSetting]);
 
   const onThemeChange = (v: ThemeSetting) => {
     const req = ++themeReqRef.current;
@@ -233,6 +301,17 @@ export default function App() {
     void api.setTheme(v).catch((error) => {
       if (themeReqRef.current !== req) return;
       setThemeSetting(previous);
+      showSettingsError(error);
+    });
+  };
+
+  const onAccentChange = (v: AccentSetting) => {
+    const req = ++accentReqRef.current;
+    const previous = accentSetting;
+    setAccentSetting(v);
+    void api.setAccent(v).catch((error) => {
+      if (accentReqRef.current !== req) return;
+      setAccentSetting(previous);
       showSettingsError(error);
     });
   };
@@ -376,7 +455,6 @@ export default function App() {
       .getSettings()
       .then((s) => {
         setDurationSecs(s.auto_stop_minutes * 60);
-        setCollapsed(s.sidebar_collapsed);
         setDismissedCards(s.dismissed_cards ?? []);
         setShowUnsupported(s.show_unsupported ?? false);
         setOnboardingDone(s.onboarding_done);
@@ -386,6 +464,7 @@ export default function App() {
         // anything the backend doesn't recognize falls back to "auto"
         // (follow the OS) - the same rule normalize_theme applies in Rust
         setThemeSetting(th === "light" || th === "dark" ? th : "auto");
+        setAccentSetting(normalizeAccentSetting(s.accent));
         // remember: was onboarding ALREADY done before this launch?
         if (s.onboarding_done) wasOnboardedRef.current = true;
       })
@@ -393,7 +472,6 @@ export default function App() {
         // IPC dead: keep the loading shell (onboarding NOT marked done) so
         // a first-run user still sees Welcome once the backend answers,
         // instead of skipping it due to a transient failure.
-        setCollapsed(false);
         setOnboardingDone(false);
         setGameAdviceDone(false);
         setBackgroundAdviceDone(false);
@@ -429,19 +507,6 @@ export default function App() {
     void api.setAutoStop(Math.round(secs / 60)).catch((error) => {
       if (durationReqRef.current !== req) return;
       setDurationSecs(previous);
-      showSettingsError(error);
-    });
-  };
-
-  const toggleSidebar = () => {
-    if (collapsed == null) return; // settings still loading - nothing to flip
-    const req = ++sidebarReqRef.current;
-    const previous = collapsed;
-    const next = !collapsed;
-    setCollapsed(next);
-    void api.setSidebarCollapsed(next).catch((error) => {
-      if (sidebarReqRef.current !== req) return;
-      setCollapsed(previous);
       showSettingsError(error);
     });
   };
@@ -801,32 +866,24 @@ export default function App() {
           </main>
         ) : (
           <>
-            {/* collapsed == null: settings still in flight - render nothing
-                decisive (same pattern as onboarding above), so a saved-
-                collapsed sidebar never flashes expanded on launch and vice
-                versa. The frames are too short to read as a layout jump. */}
-            {collapsed == null ? null : (
-              <AppSidebar
-                t={t}
-                tabs={tabs}
-                view={view}
-                collapsed={collapsed}
-                updateInfo={updateInfo}
-                onSelect={(id) => {
-                  setReportOpenId(null);
-                  setToolOpenId(null);
-                  setView(id);
-                }}
-                onAbout={() => {
-                  // like every tab: a pending deep-link must not
-                  // survive a detour and fire on the way back
-                  setReportOpenId(null);
-                  setToolOpenId(null);
-                  setView("about");
-                }}
-                onToggleSidebar={toggleSidebar}
-              />
-            )}
+            <AppSidebar
+              t={t}
+              tabs={tabs}
+              view={view}
+              updateInfo={updateInfo}
+              onSelect={(id) => {
+                setReportOpenId(null);
+                setToolOpenId(null);
+                setView(id);
+              }}
+              onAbout={() => {
+                // like every tab: a pending deep-link must not
+                // survive a detour and fire on the way back
+                setReportOpenId(null);
+                setToolOpenId(null);
+                setView("about");
+              }}
+            />
             <main className="content">
               {gameLoopInstallation === "not_installed" &&
               dismissedCards !== null &&
@@ -885,7 +942,7 @@ export default function App() {
                 <StartupSection active={view === "startup"} />
               </div>
               <div className={view === "settings" ? "" : "is-hidden-view"}>
-                <SettingsView theme={themeSetting} onThemeChange={onThemeChange} active={view === "settings"} zoom={zoom} onZoomChange={setZoomPct} showUnsupported={showUnsupported} onShowUnsupportedChange={onShowUnsupportedChange} />
+                <SettingsView theme={themeSetting} onThemeChange={onThemeChange} accent={accentSetting} onAccentChange={onAccentChange} active={view === "settings"} zoom={zoom} onZoomChange={setZoomPct} showUnsupported={showUnsupported} onShowUnsupportedChange={onShowUnsupportedChange} />
               </div>
               <div className={view === "about" ? "" : "is-hidden-view"}>
                 <AboutView

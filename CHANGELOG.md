@@ -7,11 +7,31 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- The app now uses a Windows 11 Fluent design: one seamless surface, rounded controls, neutral light and dark palettes, and one accent color for primary actions, selection, and active controls. The app's primary green is the default accent, and the Accent color setting can switch to the Windows system accent.
+- The sidebar stays open: the collapse control is gone and every tab keeps its label.
+- The sidebar update dot now blends into the window material instead of showing a dark ring.
+- The window backdrop now uses Windows 11 Mica, or Acrylic on Windows 10, across the whole surface including the title bar, with no extra tint covering the material. It falls back to a solid surface when transparency is off or High Contrast is enabled, and the window buttons use the standard Windows 11 caption glyphs.
+- A change to the Windows accent color, transparency, or High Contrast now refreshes the window when it regains focus, without restarting the app.
+- The illustration on each Tools card and on the cleanup screen now follows the selected accent color and the light or dark theme, and holds still when Windows asks for reduced motion.
+- Disk cleanup now walks through scan, review, clean, and done as distinct stages, with an accent-tinted summary, category share bars in readable per-theme colors, live per-place steps, a per-place freed breakdown, and motion that stops when Windows asks for reduced motion.
+- The startup splash now uses the app's green accent and holds still when Windows asks for reduced motion.
+- The End task action now has a soft red fill, Startup Enable a soft warning tint, and Startup Disable stays neutral, so the row actions show their weight before they are clicked.
+- On the cleanup screen, Scan is the primary button before a scan, Deep scan in deep mode, and Clean takes the primary role after results arrive.
+- Healthy card icons on Checks and Tools now follow the selected accent color instead of a fixed green. Normal disk usage meters use the accent, while nearly full disks stay red. The tabs in Settings and on the scan screen sit directly on the surface without a surrounding box.
+- Alert cards, status badges, and the idle tip marker are borderless: status colors fill them softly, and the tip marker follows the selected accent instead of a fixed green.
+- Health and Tools lists now show each row once: anything needing attention sits in a section above the remaining settings, tweaks, or storage options, and the remaining section disappears when empty.
+- The report reader now keeps the report title, date, duration, sample count, outcome badge, and the All sessions back button in one header, and a saved report with no issues shows its message inside a card.
+- Settings now opens with a standing title and hint above its card, and System Health shows the same header while loading or after a check fails.
+- The sidebar and welcome screen scroll on shorter windows, and the three scan result tiles stay inside their row at narrow widths.
 - The headless CLI's final line now reports sustained lag in seconds (`done: 600 samples, 3s of lag`) instead of a spike count.
 - The headless CLI now exits with code 2 when stopping the scan or saving the report fails, matching its documented exit codes.
 - `report latest` in the CLI now picks the newest session from the visible sessions list, skipping a fresh in-progress folder.
 
 ### Fixed
+- Danger and warning text is readable in both themes: filled danger buttons, the dialog confirmation, the End task and Delete all actions, and the running key-moments pill now use their theme's readable state ink and stay legible on hover and with light Windows accent colors.
+- Report and session rows now count samples correctly in Arabic, following singular, dual, and plural numbers.
+- The report reader toggle now says Show key moments and Hide key moments instead of event log.
+- A partial scan now shows its Partial badge even when it captured lag spikes, and interrupted rows use a different icon from rows that found issues.
 - Mouse acceleration stays off after applying the tweak now that the mouse keys are written as the text values Windows expects.
 - A GPU warning disappears when play pauses or GPU data stops arriving, instead of staying on the live screen.
 - Tray tooltip text now tracks scan progress percent by percent and updates when the language changes.

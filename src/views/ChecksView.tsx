@@ -136,7 +136,12 @@ export function ChecksView(props: { active: boolean; onOpenTool?: (id: string) =
     return (
       <div className="checks">
         <div className="checks-head">
-          <p className="checks-hint">{t.checksHint}</p>
+          <div className="page-head">
+            <span className="page-head-text">
+              <span className="page-head-title">{t.systemHealth}</span>
+              <span className="page-head-sub">{t.checksHint}</span>
+            </span>
+          </div>
           <Button
             label={busy ? t.loading : t.refresh}
             icon={<RefreshCw size={14} className={busy ? "spin" : ""} />}
@@ -160,7 +165,12 @@ export function ChecksView(props: { active: boolean; onOpenTool?: (id: string) =
     return (
       <div className="checks">
         <div className="checks-head">
-          <p className="checks-hint">{t.checksHint}</p>
+          <div className="page-head">
+            <span className="page-head-text">
+              <span className="page-head-title">{t.systemHealth}</span>
+              <span className="page-head-sub">{t.checksHint}</span>
+            </span>
+          </div>
         </div>
         <EmptyState icon={<RotateCw size={18} />} title={t.loading} hint="" spin />
       </div>
@@ -184,9 +194,9 @@ export function ChecksView(props: { active: boolean; onOpenTool?: (id: string) =
 
   const chargerBad = checks.laptop && !checks.on_ac;
 
-  /** one data row per health card: the attention section and the full
-      archive render the SAME CheckCard below, so a fix can never drift
-      between summary and list (edit once, both follow). */
+  /** one data row per health card: the attention section and the
+      remaining-settings list share the SAME CheckCard, so a fix can never
+      drift between them (edit once, both follow). */
   type CheckItem = {
     id: string;
     ok: boolean;
@@ -312,7 +322,7 @@ export function ChecksView(props: { active: boolean; onOpenTool?: (id: string) =
       />
       <SummaryArchive
         warnTitle={t.checkWarnBadge}
-        archiveTitle={t.healthAllSettings}
+        archiveTitle={t.healthOtherSettings}
         warn={warnItems.map((item) => ({
           id: item.id,
           el: <CheckCard item={item} openLabel={openLabel} onHint={setHint} />,

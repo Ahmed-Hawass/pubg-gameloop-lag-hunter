@@ -1,17 +1,14 @@
 /* System / Processes / Checks / About tabs + the gaming scan button */
 
-/* Session duration - the same segmented control as the language, theme and
-   zoom switches in Settings (same track, same pill, same materials), so
-   the two surfaces read as one app. flex + flex:1, not a grid: the pills
-   share the row equally in both languages, so "5 min" and "5 دقائق" occupy
-   the same four boxes without one language needing its own track. */
+/* Session duration - the same segmented control as the language, theme,
+   zoom, and accent switches in Settings: borderless pills sitting directly
+   on the page (no track box, no outline), the active one filled with the
+   live accent. flex + flex:1, not a grid: the pills share the row equally
+   in both languages, so "5 min" and "5 دقائق" occupy the same four boxes
+   without one language needing its own track. */
 .scan-duration {
   display: flex;
-  gap: 3px;
-  background: var(--elev-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 3px;
+  gap: 4px;
   width: 100%;
 }
 
@@ -27,13 +24,13 @@
   min-width: 0;
   border: none;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font: inherit;
   font-size: 12.5px;
   line-height: 20px;
   font-weight: 600;
-  padding: 9px 4px;
-  border-radius: 3px;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: center;
   white-space: nowrap;
@@ -48,9 +45,9 @@
 }
 
 .scan-dur-btn.is-active {
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 700;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
 }
 
 .scan-dur-btn:disabled {
@@ -118,13 +115,6 @@
 }
 .spec-head svg {
   flex: none;
-  transition: transform 0.2s var(--ease);
-}
-/* icon nudge on card hover - the same micro-interaction as the metric
-   cards and buttons (expressive, no lift: these cards are display-only
-   and must never promise a click) */
-.spec-card:hover .spec-head svg {
-  transform: scale(1.18);
 }
 /* headline number on every spec card (one per card: max boost, VRAM,
    refresh): the 19px/700 scale matches the welcome cost tiles, so the
@@ -144,10 +134,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* per-disk usage meter inside the row text: green normally, red past
-   90% used (same critical-full red as Windows Explorer's low-space bar).
-   No yellow band: a 75%-used disk is healthy, warn would cry wolf. The
-   fill is a block with a width percent, so it grows from the
+/* per-disk usage meter inside the row text: accent normally (progress),
+   red past 90% used (same critical-full red as Windows Explorer's low-space
+   bar). No yellow band: a 75%-used disk is healthy, warn would cry wolf.
+   The fill is a block with a width percent, so it grows from the
    inline-start side in both directions with no physical properties. */
 .disk-meter {
   display: block;
@@ -160,7 +150,7 @@
 .disk-meter-fill {
   display: block;
   height: 100%;
-  background: var(--fill-success);
+  background: var(--primary);
 }
 .disk-meter-fill.crit {
   background: var(--fill-danger);
@@ -200,14 +190,6 @@
 }
 /* the disk glyph rides the same neutral tile as the spec cards (shape
    from .icon-tile, ink from .icon-func) */
-.spec-row .icon-tile svg {
-  transition: transform 0.2s var(--ease);
-}
-/* same icon nudge as the spec cards above: the tile shape was unified,
-   so its hover must not stay behind on these rows */
-.spec-row:hover .icon-tile svg {
-  transform: scale(1.18);
-}
 .spec-row-text {
   display: flex;
   flex-direction: column;
@@ -304,62 +286,58 @@
   color: var(--text-3);
   line-height: 1.45;
 }
-/* end-task action on app rows: the shared ghost row-action materials
-   (same family as the session delete), neutral hover like every
-   quiet control - the danger lives only in the confirm dialog.
-   Footprint matches the tool buttons (.btn-md): the same 10px corner
-   and 13px bold label, so the row action reads as a real button */
+/* end-task action on app rows: a destructive action gets its own soft
+   danger tint (never a border, never the solid fill reserved for the scan
+   Stop button and the delete confirm), with a stronger tint on hover so
+   the action reads clearly as ending the app before the confirm opens.
+   Footprint matches the tool buttons (.btn-md): 13px bold label, so the
+   row action reads as a real button, never an outline. */
 .proc-end {
   flex: none;
   padding: 8px 16px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
-  font-weight: 700;
-  color: var(--text-3);
+  font-weight: 600;
+  background: var(--danger-dim);
+  color: var(--text-danger);
 }
 .proc-end:disabled {
   opacity: 0.55;
   cursor: default;
 }
-/* end-task hover inks red (text only, never the fill): same treatment
-   as the trash action, and the danger itself still lives in the confirm
-   dialog, not on the row */
 .proc-end:hover:not(:disabled) {
-  color: var(--danger);
+  background: color-mix(in srgb, var(--fill-danger) 24%, transparent);
+  color: var(--text-danger);
 }
-/* startup enable action: same footprint as the end-task button above
-   (one metrics source for both would couple two tabs: duplicated on
-   purpose, three lines), but the hover stays neutral like every quiet
-   control - enabling is not destructive, so it never borrows the red */
-.startup-act {
+/* startup states share one footprint (duplicated on purpose: one metrics
+   source for both tabs would couple them): every state button reserves
+   the same inline width so "Enabled" and "Disabled" (and their wider
+   Arabic words) never paint ragged columns. */
+.startup-state {
   flex: none;
   padding: 8px 16px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
-  font-weight: 700;
-  color: var(--text-3);
+  font-weight: 600;
+  min-inline-size: 96px;
 }
-.startup-act:disabled {
+.startup-state:disabled {
   opacity: 0.55;
   cursor: default;
 }
-/* startup state buttons share one width: shrink-wrap made "Enabled" and
-   "Disabled" (and their wider Arabic words) paint ragged columns, so
-   every state button reserves the same inline footprint and the short
-   label centers inside it. Scoped here (never on shared .proc-end) so
-   the Processes End buttons keep their own size. */
-.startup-state {
-  min-inline-size: 96px;
-}
-/* startup hover follows the ACTION's cost, not the state: enabling
-   adds boot cost (red), disabling is safe (neutral). Shared .proc-end
-   keeps its red for the Processes End buttons; startup neutralizes it
-   on its own state buttons only. */
-.startup-state.proc-end:hover:not(:disabled) {
-  color: var(--hover-text);
+/* startup action styling follows the ACTION, not the state word:
+   - the enabled button (click = Disable) stays neutral soft fill and a
+     neutral hover step: disabling is safe and reversible;
+   - the disabled button (click = Enable) carries a soft warning tint and
+     warning ink: turning a program on adds startup cost, so it reads as
+     the attention action rather than sharing the neutral shape. */
+.startup-act {
+  background: color-mix(in srgb, var(--fill-warning) 14%, transparent);
+  color: var(--text-warning);
 }
 .startup-act:hover:not(:disabled) {
-  color: var(--danger);
+  background: color-mix(in srgb, var(--fill-warning) 24%, transparent);
+  color: var(--text-warning);
 }
 /* real program artwork: bare, no tile (the tile stays for glyphs
    only) - same footprint as the tile so rows never shift on resolve */
@@ -390,18 +368,13 @@
   flex-direction: column;
   gap: 14px;
 }
-.checks-hint {
-  font-size: 12.5px;
-  color: var(--text-2);
-  line-height: 1.55;
-}
 .checks-head {
   display: flex;
   justify-content: flex-end;
   align-items: flex-start;
   gap: 12px;
 }
-.checks-head .checks-hint {
+.checks-head .page-head {
   flex: 1;
   min-width: 0;
 }
@@ -425,13 +398,16 @@
   align-items: center;
   gap: 12px;
 }
-.check-row.verdict-ok .icon-tile {
+/* healthy card icons follow the chosen accent (brand green by default,
+   system accent when selected); state badges keep their semantic tones */
+.check-row.verdict-ok .icon-tile,
+.switch-row.verdict-ok .icon-tile {
   background: var(--primary-dim);
   color: var(--primary);
 }
 .check-badge {
-  font-size: 11px;
-  padding: 4px 10px;
+  font-size: 11.5px;
+  padding: 5px 12px;
 }
 .check-badge.ok {
   background: var(--bg-success);
@@ -450,21 +426,21 @@
    only the labeled-button sizing and type stay here */
 .check-open {
   flex: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
   padding: 7px 12px;
 }
-/* summary banner: solid highlighter fills (same language as the
-   diagnosis cards) - title and sub both in the card ink. */
+/* summary banner: soft filled tint (same language as the diagnosis cards)
+   with title and sub both in the card ink, no border (the fill is the edge). */
 .health-banner {
   display: flex;
   align-items: center;
   gap: 10px;
   border-radius: var(--radius);
-  border: 0.5px solid transparent;
+  border: none;
   padding: 14px 16px;
 }
 .health-banner.ok {
@@ -486,12 +462,22 @@
   opacity: 0.85;
   line-height: 1.5;
 }
-/* section labels inside the health tab (attention summary + archive) */
+/* section labels inside the health tab (attention summary + archive),
+   matching every other section heading (report sections, settings groups) */
 .health-section-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
   margin: 0 0 8px;
+}
+/* featured warnings and remaining rows share one block so deep-link
+   lookups see both sections through the same ref */
+.summary-archive {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 .checks section {
   display: flex;
@@ -568,12 +554,40 @@
   }
 }
 /* (focus ring comes from the shared .focus-ring utility) */
-/* spot illustration: theme-picked SVG asset, one comfortable reading size */
+/* spot illustration: inline SVG painting from the live accent tokens,
+   one comfortable reading size */
 .tool-spot {
   width: 144px;
   height: 144px;
   flex: none;
   margin-block-end: 8px;
+}
+/* dynamic spot palette (components/spots): the art's four roles resolve
+   from the design tokens so both themes and every accent choice share the
+   same geometry */
+.spot-stage {
+  fill: var(--spot-stage);
+  stroke: none;
+}
+.spot-stage-line {
+  fill: none;
+  stroke: var(--spot-stage);
+}
+.spot-body {
+  fill: var(--spot-body);
+  stroke: none;
+}
+.spot-body-line {
+  fill: none;
+  stroke: var(--spot-body);
+}
+.spot-primary {
+  fill: var(--spot-primary);
+  stroke: none;
+}
+.spot-accent {
+  fill: var(--spot-accent);
+  stroke: none;
 }
 .tool-title {
   font-size: 15px;
@@ -592,11 +606,9 @@
   line-height: 1.55;
 }
 /* landing status badge: pinned to the card's inline start, below the
-   copy (same badge language as every row) */
+   copy (same soft badge language as every row) */
 .tool-badge {
   align-self: flex-start;
-  font-size: 11px;
-  padding: 4px 10px;
 }
 /* placeholder note under a young card's list: muted, temporary, removed
    with its key when the card's phase starts */
@@ -606,51 +618,81 @@
   line-height: 1.55;
   margin-block-start: 4px;
 }
-/* manual sweep (storage card): same card language as switch rows
-   (elev-1 surface, border, radius); checkboxes instead of switches, one
-   per measured place. Flex follows reading direction, no physical
-   properties anywhere */
+/* manual sweep (storage card): one calm workspace that changes shape by
+   phase (invite, scan, review, clean, payoff). Flex follows reading
+   direction, no physical properties anywhere */
 .cleanup {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 18px 20px;
 }
-/* category extras on the shared inset rows: the whole row toggles
-   (hence the pointer), zero rows mute with disabled boxes */
-.cleanup-row {
-  cursor: pointer;
-}
-.cleanup-row input[type="checkbox"] {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  accent-color: var(--primary);
-}
-.cleanup-name {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-}
-.cleanup-title {
-  display: flex;
+/* memory line under the page header: one filled borderless chip of past
+   measured truth (no outline: the soft fill is the edge) */
+.cleanup-memory {
+  align-self: flex-start;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.cleanup-size {
-  flex: none;
-  font-variant-numeric: tabular-nums;
+  margin-block-start: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--elev-3);
+  border: none;
   color: var(--text-2);
 }
-.cleanup-actions {
+.cleanup-memory-ico {
+  flex: none;
+  color: var(--text-3);
+}
+/* idle invitation: the spot art is the hero, mode pills and Scan sit below */
+.cleanup-idle {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  padding: 20px 10px 6px;
+}
+.cleanup-idle .tool-spot {
+  margin-block-end: 2px;
+}
+/* toolbar: mode pills at the reading start, bulk selection at the end */
+.cleanup-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   flex-wrap: wrap;
-  padding-block-start: 4px;
+}
+.cleanup-mode {
+  display: flex;
+  gap: 4px;
+  flex: 0 1 220px;
+  min-width: 150px;
+}
+.cleanup-mode .lang-seg {
+  flex: 1;
+}
+/* results summary: a filled accent-tinted panel (no outline: the fill is
+   the edge, matching the state-fill language) carrying the live selected
+   total and the place breakdown */
+.cleanup-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 12%, var(--elev-1));
+  animation: rise-in 0.3s var(--ease) both;
+}
+.cleanup-summary-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .cleanup-result {
   font-size: 12.5px;
@@ -664,23 +706,137 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding-block-start: 6px;
 }
 .cleanup-hero-num {
-  font-size: 30px;
+  font-size: 34px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
 }
 .cleanup-hero-unit {
   font-size: 13px;
   color: var(--text-2);
+  font-weight: 600;
 }
-.cleanup-progress {
+/* category rows on the shared inset surface: identity dot, Fluent
+   checkbox, name with a share meter, then size. The whole row toggles. */
+.cleanup-row {
+  cursor: pointer;
+  gap: 11px;
+  padding: 12px 14px;
+  animation: rise-in 0.28s var(--ease) both;
+  transition: background 0.15s var(--ease);
+}
+.cleanup-row:nth-child(1) { animation-delay: 0.02s; }
+.cleanup-row:nth-child(2) { animation-delay: 0.05s; }
+.cleanup-row:nth-child(3) { animation-delay: 0.08s; }
+.cleanup-row:nth-child(4) { animation-delay: 0.11s; }
+.cleanup-row:nth-child(5) { animation-delay: 0.14s; }
+.cleanup-row:nth-child(6) { animation-delay: 0.17s; }
+.cleanup-row:nth-child(7) { animation-delay: 0.2s; }
+.cleanup-row:nth-child(8) { animation-delay: 0.23s; }
+.cleanup-row:nth-child(9) { animation-delay: 0.26s; }
+.cleanup-row:hover:not(.is-empty) {
+  background: var(--hover-bg);
+}
+.cleanup-row.is-selected {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.cleanup-row.is-selected:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.cleanup-check-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.cleanup-check {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--text-3);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.cleanup-check:hover:not(:disabled):not(:checked) {
+  border-color: var(--text-2);
+  background: var(--hover-bg);
+}
+.cleanup-check:checked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.cleanup-check:checked:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+.cleanup-check:disabled {
+  cursor: default;
+  border-style: dashed;
+  opacity: 0.55;
+}
+.cleanup-check-mark {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--on-accent);
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 0.15s var(--ease), transform 0.15s var(--ease);
+  pointer-events: none;
+}
+.cleanup-check:checked + .cleanup-check-mark {
+  opacity: 1;
+  transform: scale(1);
+}
+.cleanup-name {
+  flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
+  cursor: pointer;
+}
+.cleanup-title {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  padding-block-start: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.35;
+}
+.cleanup-share {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--elev-3);
+  overflow: hidden;
+}
+.cleanup-share > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  opacity: 0.85;
+  transition: width 0.35s var(--ease);
+}
+.cleanup-size {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 /* zero/unknown rows stay visible (the industry norm: CCleaner, PC
    Manager, BleachBit and Disk Cleanup all show zero rows) but muted
@@ -689,38 +845,151 @@
   opacity: 0.55;
   cursor: default;
 }
-/* idle hero: spot art as the only invitation before the first scan
-   (mode pills + Scan ride below it, like the concept) */
-.cleanup-idle {
+.cleanup-row.is-empty .cleanup-name {
+  cursor: default;
+}
+/* working panel: spot art, phase name, honest per-category steps and
+   the live bar; one step per event the engine actually reported */
+.cleanup-progress {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 4px;
-  padding: 18px 10px 6px;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  animation: rise-in 0.25s var(--ease) both;
 }
-/* payoff hero after a verified clean: the measured number big, the
-   tagline warm, Scan again as the way back (the work card returns on
-   the next scan) */
+.cleanup-working-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cleanup-working-spot {
+  width: 76px;
+  height: 76px;
+  flex: none;
+}
+.cleanup-working-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.cleanup-working-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+.cleanup-step-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.cleanup-working-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.cleanup-progress-track {
+  height: 8px;
+  border-radius: 999px;
+}
+.cleanup-steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.cleanup-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.cleanup-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+.cleanup-step.is-done {
+  color: var(--text-2);
+}
+.cleanup-step.is-done .cleanup-step-mark {
+  color: var(--fill-success);
+}
+.cleanup-step.is-active {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.cleanup-step.is-active .cleanup-step-mark {
+  color: var(--primary);
+}
+.cleanup-step.is-pending .cleanup-step-mark::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-2);
+}
+.cleanup-step-skel {
+  display: block;
+  width: 45%;
+  max-width: 160px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--elev-3);
+}
+/* payoff after a verified clean: the measured number big, the per-place
+   freed rows, the tagline, then Scan again as the way back */
 .cleanup-cleaned {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   gap: 4px;
-  padding: 26px 16px;
+  padding: 26px 20px;
+  animation: settle-in 0.4s var(--ease) both;
 }
 .cleanup-done {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: var(--primary-dim);
-  color: var(--primary);
+  background: var(--bg-success);
+  color: var(--fill-success);
   display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
   margin-block-end: 10px;
+  animation: cleanup-pop 0.5s var(--ease) both;
+}
+@keyframes cleanup-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  60% {
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 .cleanup-tagline {
   font-size: 12px;
@@ -728,12 +997,54 @@
   line-height: 1.55;
   margin-block-end: 12px;
 }
+.cleanup-freed {
+  width: 100%;
+  max-width: 380px;
+  text-align: start;
+  margin-block: 8px 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.cleanup-freed-title {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+  margin-block-end: 8px;
+}
+.cleanup-freed-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cleanup-freed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.cleanup-freed-name {
+  flex: 1;
+  min-width: 0;
+}
+.cleanup-freed-size {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
 /* per-place breakdown bar under the scanned hero: identity colors
    (never severity), shares scale with the row dots above */
 .cleanup-bars {
   display: flex;
-  height: 8px;
-  border-radius: 2px;
+  height: 10px;
+  border-radius: 999px;
   overflow: hidden;
   background: var(--elev-3);
 }
@@ -741,11 +1052,12 @@
   display: block;
   height: 100%;
   min-width: 3px;
+  transition: width 0.35s var(--ease);
 }
 .cleanup-dot {
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: 3px;
   flex: none;
 }
 /* footer: the take on the reading-start side, both actions pinned to
@@ -812,8 +1124,8 @@
 /* deep-link landing (health page file card): the same temporary primary
    ring the rows get, cleared with the link itself */
 .pf-form.is-linked {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-dim);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--primary-dim);
 }
 /* the expanded editor: global checkbox, selectable drive rows (the
    selected row carries the primary ring), sizes only for custom */
@@ -862,7 +1174,7 @@
   gap: 2px;
   background: var(--elev-3);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 10px 12px;
   color: var(--text-1);
   font: inherit;
@@ -870,8 +1182,8 @@
   cursor: pointer;
 }
 .pf-drive.is-selected {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-dim);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--primary-dim);
 }
 .pf-drive:disabled {
   cursor: not-allowed;
@@ -916,8 +1228,8 @@
 .pf-field input {
   width: 130px;
   background: var(--elev-3);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
   color: var(--text-1);
   font: inherit;
@@ -941,15 +1253,12 @@
 /* deep-link landing (health DVR card): a temporary primary ring so the
    eye finds the row the card promised. Cleared with the link itself. */
 .switch-row.is-linked {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-dim);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--primary-dim);
 }
 /* icon tile inside Tools rows comes from .icon-tile (shape) and
-   .icon-func (glyph ink); only the optimistic-on tint stays here */
-.switch-row.verdict-ok .icon-tile {
-  background: var(--primary-dim);
-  color: var(--primary);
-}
+   .icon-func (glyph ink); the optimistic-on accent tint is defined once
+   with the health card rule above */
 /* disabled-with-reason row: greyed but legible - the row teaches (the
    reason line underneath) instead of acting; the switch itself is inert
    via the native disabled state above */
@@ -1018,19 +1327,19 @@
   align-items: center;
   justify-content: flex-start;
   flex: none;
-  width: 48px;
-  height: 26px;
+  width: 40px;
+  height: 20px;
   border-radius: 999px;
-  background: var(--elev-3);
-  border: 1px solid var(--border);
+  background: transparent;
+  border: 1px solid var(--text-3);
   padding: 2px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
 .switch[aria-checked="true"] {
   justify-content: flex-end;
-  background: var(--primary-dim);
-  border-color: var(--primary);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .switch:disabled {
   opacity: 0.5;
@@ -1038,15 +1347,15 @@
 }
 /* (focus ring comes from the shared .focus-ring utility) */
 .switch-knob {
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--text-3);
   flex: none;
   transition: background 0.15s;
 }
 .switch[aria-checked="true"] .switch-knob {
-  background: var(--primary);
+  background: var(--on-accent);
 }
 
 /* ---- about tab: three consistent cards + a quiet footer, one rhythm ---- */
@@ -1148,7 +1457,7 @@
   font-size: 12px;
 }
 .about-result.ok {
-  color: var(--primary);
+  color: var(--fill-success);
 }
 .about-result.update {
   color: var(--warn);
@@ -1192,16 +1501,10 @@
   font-weight: 600;
 }
 .about-heart {
-  color: var(--primary);
-  fill: var(--primary);
-  animation: heart-beat 2.4s ease-in-out infinite;
+  color: var(--accent);
+  fill: var(--accent);
 }
-@keyframes heart-beat {
-  0%, 40%, 100% { transform: scale(1); }
-  10% { transform: scale(1.25); }
-  20% { transform: scale(1.1); }
-  30% { transform: scale(1.25); }
-}/* ---- settings page ---- */
+/* ---- settings page ---- */
 .settings-page {
   display: flex;
   flex-direction: column;
@@ -1209,7 +1512,8 @@
   width: 100%;
 }
 /* one card for every personal preference: the groups stack inside
-   with breathing room, like sections inside every other card */
+   with breathing room, like sections inside every other card. The card
+   spans the shared page container like every other page's cards */
 .settings-card {
   display: flex;
   flex-direction: column;
@@ -1221,11 +1525,10 @@
   flex-direction: column;
   gap: 10px;
 }
-/* reset action: same row width as the segmented controls above (full
-   width under the same cap, so all three rows share one edge) */
+/* reset action: same row width as the segmented controls above, so all
+   three rows share one edge and the full card width */
 .settings-group > .btn {
   width: 100%;
-  max-width: 460px;
 }
 .settings-group-title {
   display: flex;
@@ -1238,23 +1541,16 @@
   font-weight: 700;
 }
 
-/* language: a segmented row - the same control as the duration pills.
-   Filled green on the active segment, the app's one selection language.
+/* language: a borderless segmented row - the same control as the duration
+   pills: soft pills sitting directly on the card surface (no track box,
+   no outline), the active one filled with the live accent.
    Full-width with equal segments: the language and theme rows (3 pills
    each) render identical pills - fit-content sized each row to its own
    labels ("English"/"العربية" vs "داكن"/"فاتح") and the rows mismatched. */
 .lang-segment {
   display: flex;
-  gap: 3px;
-  background: var(--elev-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 3px;
-  /* full row width would stretch the 3 pills across the whole page -
-     capped so the control stays a compact switch while both rows
-     (language + theme) keep identical pills */
+  gap: 4px;
   width: 100%;
-  max-width: 460px;
 }
 
 .lang-seg {
@@ -1262,7 +1558,7 @@
   min-width: 0;
   border: none;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font: inherit;
   font-size: 12.5px;
   /* fixed line box: Arabic glyphs run taller than Latin, so without
@@ -1270,8 +1566,8 @@
      and the two segmented rows mismatch */
   line-height: 20px;
   font-weight: 600;
-  padding: 9px 18px;
-  border-radius: 3px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: center;
   white-space: nowrap;
@@ -1287,9 +1583,9 @@
   cursor: not-allowed;
 }
 .lang-seg.is-active {
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 700;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
 }
 
 /* ---- per-tab entrance motion (staggered, quiet) ---- */

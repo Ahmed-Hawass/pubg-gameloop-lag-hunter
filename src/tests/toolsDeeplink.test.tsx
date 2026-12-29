@@ -58,14 +58,11 @@ function openLinked(toolOpenId: string | null) {
 describe("ToolsView deep-link", () => {
   it("a row link opens gaming and rings the row", async () => {
     openLinked("dvr");
-    // DVR is off in the fixture, so it renders featured + archive: the
-    // link rings the row in both places (same row, same ring)
-    const titles = await screen.findAllByText(en.tweakDvrTitle);
-    expect(titles).toHaveLength(2);
+    // DVR is off in the fixture, so it renders once in the featured
+    // section: the link rings that row
+    const title = await screen.findByText(en.tweakDvrTitle);
     await waitFor(() => {
-      for (const title of titles) {
-        expect(title.closest(".switch-row")!.classList.contains("is-linked")).toBe(true);
-      }
+      expect(title.closest(".switch-row")!.classList.contains("is-linked")).toBe(true);
     });
   });
 

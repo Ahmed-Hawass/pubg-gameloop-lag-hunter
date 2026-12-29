@@ -1,4 +1,4 @@
-/* components - design system blocks (monochrome + green) */
+/* components - design system blocks (Fluent neutral + system accent) */
 
 /* Button */
 .btn {
@@ -6,9 +6,9 @@
   align-items: center;
   gap: 8px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   transition: transform 0.12s var(--ease), background 0.15s, border-color 0.15s;
   color: var(--text-1);
@@ -30,33 +30,37 @@
   font-size: 13.5px;
 }
 .btn-primary {
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--on-accent);
 }
 .btn-primary:hover {
   background: var(--primary-hover);
 }
+.btn-primary:active {
+  background: var(--accent-pressed);
+}
 /* the FILLED danger - used where the destructive action is the point
    (the running-scan Stop button, the delete-dialog confirm): solid
-   danger fill with white text in both themes (literal white, not a
-   token: no theme text token stays white-on-red in both modes) */
+   danger fill with the theme's on-danger ink (black on the bright dark
+   red, white on the deep light red) so both rest and hover stay legible */
 .btn-danger-filled {
   background: var(--fill-danger);
-  border-color: var(--fill-danger);
-  color: #fff;
+  border-color: transparent;
+  color: var(--on-danger);
 }
 .btn-danger-filled:hover {
   background: var(--danger-hover);
 }
+/* secondary/ghost button: the same soft control fill as every row action,
+   no border in either state; hover steps the fill up one clear level */
 .btn-ghost {
-  background: var(--elev-3);
-  /* flat button language: the fill alone says button, no border in
-     either state (borders live on cards and inputs, never on buttons) */
+  background: var(--control-fill);
   border-color: transparent;
   color: var(--text-1);
 }
 .btn-ghost:hover {
-  background: var(--hover-bg);
+  background: var(--control-fill-hover);
   color: var(--hover-text);
 }
 .is-disabled {
@@ -87,10 +91,11 @@
   box-shadow: inset 0 0 0 2px #d92d20;
 }
 /* red-on-red exception: a danger-filled button wearing the red ring
-   would vanish, so it takes a white inner line (max contrast on red). */
+   would vanish, so it takes an inner line in its own ink (max contrast
+   on the fill in both themes). */
 .btn-danger-filled:focus-visible {
   border-color: transparent;
-  box-shadow: inset 0 0 0 2px #fff;
+  box-shadow: inset 0 0 0 2px var(--on-danger);
 }
 /* forced-colors (Windows High Contrast): box-shadow paints nothing
    there, so every ring falls back to a real outline both modes share. */
@@ -105,13 +110,15 @@
 }
 .card {
   background: var(--elev-1);
-  border: 0.5px solid var(--border);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
 }
 .card-sm {
   background: var(--elev-1);
-  border: 0.5px solid var(--border);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
 }
 /* state fill: a card carrying a state fills its whole surface with the
    tone (healthy cards stay plain surface, warnings fill warn, errors
@@ -186,7 +193,7 @@
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--elev-3);
   color: var(--text-2);
 }
@@ -215,8 +222,9 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  background: var(--elev-3);
-  border-radius: 5px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 .inset-row {
@@ -242,7 +250,7 @@
   align-self: flex-start;
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   font: inherit;
   font-size: 12.5px;
@@ -263,32 +271,20 @@
   color: inherit;
   background: none;
 }
-/* row action: ghost fill in a compact footprint, shared by the
-   session-row delete and the health-card open buttons. Flat like every
-   button: border stays transparent, hover only shifts fill and ink. */
+/* row action: one soft control fill, no border in either state. Hover
+   steps the fill up cleanly so the button never reads as an outline. */
 .row-act {
-  background: var(--elev-3);
+  background: var(--control-fill);
   border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-1);
   cursor: pointer;
   transition: color 0.12s, background 0.12s;
 }
 .row-act:hover {
   color: var(--hover-text);
-  background: var(--hover-bg);
+  background: var(--control-fill-hover);
 }
-/* light-theme balance (trial values, eyeball before keeping): without
-   borders the flat fill needs one step more depth on paper, or buttons
-   sink into the page. Hover must darken with it - the stock hover fill
-   is lighter than the trial fill and would invert the feel. */
-[data-theme="light"] .btn-ghost,
-[data-theme="light"] .row-act {
-  background: #dfe4dc;
-}
-[data-theme="light"] .btn-ghost:hover:not(.is-disabled),
-[data-theme="light"] .row-act:hover {
-  background: #d5dbd1;
-}
-
 /* Entrance keyframes shared by every view (single definition: @keyframes
    is global, so duplicates in page stylesheets silently win by load order).
    rise-in enters from ABOVE: a positive offset would extend the scroll area
@@ -302,7 +298,7 @@
 @keyframes settle-in {
   from {
     opacity: 0;
-    transform: scale(0.85) rotate(-4deg);
+    transform: scale(0.96);
   }
 }
 /* update-signal halo pulse, shared by the two update dots (sidebar,
@@ -334,22 +330,11 @@
   inline-size: 16px;
   block-size: 16px;
 }
-.btn svg {
-  transition: transform 0.2s var(--ease);
-}
-.btn:hover:not(.is-disabled) svg {
-  transform: scale(1.18);
-}
 /* directional glyphs face reading direction (a play triangle points
    forward: right in Latin, left in Arabic). Opt-in by class, never
-   global: spinners, checks, and symmetric glyphs must not flip. The
-   hover nudge combines with the mirror, or the glyph would snap back
-   straight on hover. */
+   global: spinners, checks, and symmetric glyphs must not flip. */
 html[dir="rtl"] .flip-rtl {
   transform: scaleX(-1);
-}
-html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
-  transform: scaleX(-1) scale(1.18);
 }
 
 /* NoteCard - solid highlighter fills (title, body, and fix box all in
@@ -373,9 +358,11 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   color: var(--text-warning);
 }
 /* low = plain healthy surface (same as verdict-ok): stated explicitly
-   so the neutral state is a decision, not a missing rule */
+   so the neutral state is a decision, not a missing rule. Filled cards
+   carry no border: the fill is the edge. */
 .note-low {
   background: var(--elev-1);
+  border-color: transparent;
 }
 .note-high .note-title,
 .note-medium .note-title,
@@ -403,7 +390,7 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
 .note-fix-box {
   background: #ffffff;
   color: var(--ink-fix);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   padding: 8px 12px;
   font-size: 12px;
   display: flex;
@@ -423,10 +410,10 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   align-self: center;
 }
 
-/* EmptyState - flat panel, no frame: the medallion follows the tile
-   corner language (5px like icon-tile), and its hover carries the exact
-   button-glyph treatment (same nudge, same easing). Spinning loaders are
-   excluded from the hover: the running animation owns their transform. */
+/* EmptyState - flat panel, no frame: the medallion rides the shared radius
+   token like icon-tile, and its hover carries the exact button-glyph
+   treatment (same nudge, same easing). Spinning loaders are excluded from
+   the hover: the running animation owns their transform. */
 .empty {
   border: none;
   border-radius: var(--radius);
@@ -437,17 +424,11 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   width: 38px;
   height: 38px;
   margin: 0 auto 12px;
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: var(--primary-dim);
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.empty svg {
-  transition: transform 0.2s var(--ease);
-}
-.empty:hover .empty-ico:not(.spin) svg {
-  transform: scale(1.18);
 }
 .empty-ico svg {
   width: 18px;
@@ -520,7 +501,7 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   width: 26px;
   height: 26px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
@@ -546,7 +527,7 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
 .dialog-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -562,10 +543,12 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   }
 }
 .dialog-box {
-  background: var(--elev-1);
-  border: 0.5px solid var(--border);
+  background: var(--acrylic-fill);
+  -webkit-backdrop-filter: blur(30px) saturate(1.4);
+  backdrop-filter: blur(30px) saturate(1.4);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 24px 26px;
+  padding: 24px;
   max-width: 420px;
   width: 100%;
   max-height: calc(100vh - 48px);
@@ -573,19 +556,18 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.7);
+  box-shadow: var(--shadow-dialog);
+  animation: dialog-in 0.18s var(--ease);
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
 }
 /* danger dialogs share the standard hairline: the red fill of the
    confirm button carries the destructiveness, never an edge (filled
    surfaces stay borderless everywhere, one feel). */
-/* light theme: the modal scrim stays dark (standard dim over light UI) but
-   lighter, and the heavy black dialog shadow softens to paper elevation */
-[data-theme="light"] .dialog-overlay {
-  background: rgba(20, 24, 20, 0.4);
-}
-[data-theme="light"] .dialog-box {
-  box-shadow: 0 30px 60px -20px rgba(20, 30, 20, 0.35);
-}
 .dialog-title {
   font-size: 15.5px;
   font-weight: 700;
@@ -617,7 +599,7 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
 .um-version {
   font-size: 15px;
   font-weight: 700;
-  color: var(--primary);
+  color: var(--text-1);
 }
 
 .um-notes-label {
@@ -696,25 +678,25 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
 .progress {
   height: 8px;
   border-radius: 999px;
-  background: var(--bg-2);
-  border: 1px solid var(--border);
+  background: var(--elev-3);
+  border: none;
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: var(--fill-success);
+  background: var(--primary);
   border-radius: 999px;
   transition: width 0.2s var(--ease);
 }
 
 .progress-md {
   min-height: 38px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 
 .progress-md .progress-fill {
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .um-progress-text {
@@ -727,7 +709,7 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--primary);
+  color: var(--fill-success);
   font-size: 13px;
   font-weight: 600;
   word-break: break-all;
@@ -763,7 +745,7 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   font-size: 11.5px;
   padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   transition: color 0.15s, background 0.15s, border-color 0.15s;
 }
@@ -799,22 +781,20 @@ html[dir="rtl"] .btn:hover:not(.is-disabled) .flip-rtl {
   width: max-content;
   max-width: 280px;
   white-space: normal;
-  background: var(--elev-3);
+  background: var(--acrylic-fill);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   color: var(--text-1);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 9px 12px;
+  padding: 6px 10px;
   font-size: 12px;
   line-height: 1.5;
   text-align: start;
   z-index: 999;
   pointer-events: none;
-  box-shadow: 0 10px 30px -8px rgba(0, 0, 0, 0.7);
+  box-shadow: var(--shadow-flyout);
   animation: tooltip-in 0.15s ease;
-}
-/* light theme: soften the heavy black tooltip shadow to paper elevation */
-[data-theme="light"] .hint-tooltip {
-  box-shadow: 0 10px 30px -8px rgba(20, 30, 20, 0.3);
 }
 @keyframes tooltip-in {
   from {

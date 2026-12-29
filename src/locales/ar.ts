@@ -210,20 +210,22 @@ export const ar: Locale = {
   } as Record<string, (v: number) => string>,
 
   menu: "القائمة",
-  collapseMenu: "طيّ القائمة",
-  expandMenu: "توسيع القائمة",
   monitor: "المراقبة",
   system: "النظام",
   topProcesses: "أثقل العمليات",
   systemHealth: "صحة النظام",
   reports: "التقارير",
   settings: "الإعدادات",
+  settingsHint: "اضبط مظهر التطبيق ولغته وما يعرضه لك هذا الجهاز.",
   about: "حول التطبيق",
   language: "اللغة",
   theme: "السمة",
   themeAuto: "تلقائي",
   themeDark: "داكن",
   themeLight: "فاتح",
+  accentTitle: "لون التمييز",
+  accentSystem: "لون النظام",
+  accentGreen: "الأخضر الأساسي",
   zoomTitle: "حجم الواجهة",
   zoomSmall: "صغير",
   zoomDefault: "افتراضي",
@@ -442,9 +444,9 @@ export const ar: Locale = {
     return `${noun} ${verb} إلى انتباه`;
   },
   healthNeedsSub: "كل شيء آخر جيد",
-  /** header above the full archive list (attention cards repeat above it
-      as the featured summary, so this labels what follows, not a filter) */
-  healthAllSettings: "كل الإعدادات",
+  /** header above the rows that did not need attention: the warnings sit
+      in their own section above, so this labels the remaining settings */
+  healthOtherSettings: "إعدادات أخرى",
   powerOk: (name: string) => name,
   powerWarn: (name: string) => `${name}: بدّل إلى خطة الأداء العالي لضمان ثبات الإطارات`,
   pagefileAuto: "يديره ويندوز تلقائيًا",
@@ -594,10 +596,10 @@ export const ar: Locale = {
     return `${noun} ${verb} إلى ضبط`;
   },
   tweakBannerNeedsSub: "كل شيء آخر محسّن",
-  storageAllTitle: "كل خيارات التخزين",
-  /** header above the full archive list (attention rows repeat above it
-      as the featured summary, so this labels what follows, not a filter) */
-  tweakAllTweaks: "كل الخيارات",
+  storageOtherOptions: "خيارات تخزين أخرى",
+  /** header above the rows that did not need attention: the warnings sit
+      in their own section above, so this labels the remaining tweaks */
+  tweakOtherTweaks: "خيارات أخرى",
   /** reason line under a greyed-out row whose precondition the user can
       fix (GameLoop exes not resolved) - never shown for rows that can
       never work here (those hide instead) */
@@ -636,6 +638,8 @@ export const ar: Locale = {
   cleanupPartialNote:
     "العلامة ~ تعني أن ويندوز منع قراءة بعض الملفات، فالرقم يحسب ما أمكنت قراءته فقط.",
   cleanupFreed: (mb: number) => `حُرّر ${mb} MB، بحسب القياس قبل التنظيف وبعده.`,
+  /** heading over the per-place freed rows on the cleaned payoff */
+  cleanupFreedByPlace: "المساحة المفرج عنها حسب المكان",
   cleanupUnmeasured:
     "هناك أيضًا مساحة محرَّرة لم يسمح ويندوز بقياسها، لذلك لا تدخل في الرقم أعلاه.",
   /** scanned hero + cleaned payoff labels (the numbers ride their own
@@ -730,9 +734,9 @@ export const ar: Locale = {
   /** fallback for a stored duration outside the four presets */
   minutesShort: (n: number) => counted(n, "دقيقة واحدة", "دقيقتان", "دقائق", "دقيقة"),
   fixLabel: "الحل:",
-  /** collapsible event log toggle (Reports shares the same pair) */
-  showEventLog: "عرض سجل الأحداث",
-  hideEventLog: "إخفاء سجل الأحداث",
+  /** collapsible key-moments list toggle in the report reader */
+  showKeyMoments: "عرض اللحظات المهمة",
+  hideKeyMoments: "إخفاء اللحظات المهمة",
 
   // ---- monitor: idle state (one centered column: the session plan) ----
   scanPlanKicker: "جاهز للفحص",
@@ -857,8 +861,8 @@ export const ar: Locale = {
   findings: "نتائج",
   lagCaptured: "تم رصد تقطيع",
   partial: "غير مكتملة",
-  samples: "عينة",
   // MSA counting: 1 = singular, 2 = dual, 3-10 = plural, 11+ = singular
-  // again ("11 تقطيعة") - the bare-plural-for-everything shape reads wrong
+  // again ("11 عينة") - the bare-plural-for-everything shape reads wrong
+  sampleCount: (n: number) => counted(n, "عينة واحدة", "عينتان", "عينات", "عينة"),
   spikeCount: (n: number) => counted(n, "تقطيعة واحدة", "تقطيعتان", "تقطيعات", "تقطيعة"),
 };

@@ -59,11 +59,11 @@ describe("ChecksView deep-link senders", () => {
     const user = userEvent.setup();
     const { onOpen } = open();
     await screen.findAllByText(en.checkPower);
-    // warnings repeat (featured + archive): scope to the archive, whose
-    // three jumps must keep working no matter what the summary does
-    const archive = screen.getByText(en.healthAllSettings).closest("section");
-    expect(archive).toBeTruthy();
-    const buttons = within(archive as HTMLElement).getAllByText(en.openInTools);
+    // warnings live in the attention section only: its three jumps must
+    // keep working (each row renders once, never repeated in the archive)
+    const warn = screen.getByRole("heading", { name: en.checkWarnBadge }).closest("section");
+    expect(warn).toBeTruthy();
+    const buttons = within(warn as HTMLElement).getAllByText(en.openInTools);
     expect(buttons).toHaveLength(3);
     await user.click(buttons[0]);
     expect(onOpen).toHaveBeenLastCalledWith("powerplan");
@@ -80,8 +80,8 @@ describe("ChecksView deep-link senders", () => {
   apiMock.getSettings.mockResolvedValue(settings());
     render(React.createElement(ChecksView, { active: true }));
     await screen.findAllByText(en.checkPower);
-    const archive = screen.getByText(en.healthAllSettings).closest("section");
-    await user.click(within(archive as HTMLElement).getAllByText(en.openSettings)[0]);
+    const warn = screen.getByRole("heading", { name: en.checkWarnBadge }).closest("section");
+    await user.click(within(warn as HTMLElement).getAllByText(en.openSettings)[0]);
     expect(apiMock.openWindowsPanel).toHaveBeenCalledWith("power");
   });
 
@@ -92,8 +92,8 @@ describe("ChecksView deep-link senders", () => {
     const onOpen = vi.fn();
     render(React.createElement(ChecksView, { active: true, onOpenTool: onOpen }));
     await screen.findAllByText(en.checkHvci);
-    const archive = screen.getByText(en.healthAllSettings).closest("section");
-    const card = within(archive as HTMLElement)
+    const warn = screen.getByRole("heading", { name: en.checkWarnBadge }).closest("section");
+    const card = within(warn as HTMLElement)
       .getAllByText(en.checkHvci)[0]
       .closest(".check-row")! as HTMLElement;
     await user.click(within(card).getByText(en.openInTools));
@@ -106,8 +106,8 @@ describe("ChecksView deep-link senders", () => {
     apiMock.getSettings.mockResolvedValue(settings());
     render(React.createElement(ChecksView, { active: true }));
     await screen.findAllByText(en.checkHvci);
-    const archive = screen.getByText(en.healthAllSettings).closest("section");
-    const card = within(archive as HTMLElement)
+    const warn = screen.getByRole("heading", { name: en.checkWarnBadge }).closest("section");
+    const card = within(warn as HTMLElement)
       .getAllByText(en.checkHvci)[0]
       .closest(".check-row")! as HTMLElement;
     await user.click(within(card).getByText(en.openSettings));

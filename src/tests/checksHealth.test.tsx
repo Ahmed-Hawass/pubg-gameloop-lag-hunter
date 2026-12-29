@@ -1,10 +1,10 @@
 // tests/checksHealth.test.tsx - the summary banner contract: one-glance
-// verdict derived from the five checks (zero backend cost), featured
-// warnings that REPEAT the archive cards (never replace them), and an
-// archive that keeps every open button (no functional regression).
+// verdict derived from the five checks (zero backend cost), warnings
+// featured once above an archive of the remaining settings, and every
+// open button reachable (no functional regression).
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import React from "react";
 import { en } from "../locales/en";
 import { ChecksView } from "../views/ChecksView";
@@ -83,7 +83,7 @@ describe("ChecksView health summary", () => {
     expect(screen.getByText(en.healthAllGoodSub)).toBeTruthy();
     // new user: the one-shot page card explains banner and shortcuts
     expect(screen.getByText(en.introHealthTitle)).toBeTruthy();
-    expect(screen.getByText(en.healthAllSettings)).toBeTruthy();
+    expect(screen.getByText(en.healthOtherSettings)).toBeTruthy();
     // no warn badge anywhere: neither featured nor archive may invent one
     expect(screen.queryByText(en.checkWarnBadge)).toBeNull();
     // healthy cards own no destination: no shortcut may appear beside them
@@ -94,28 +94,37 @@ describe("ChecksView health summary", () => {
     expect(screen.getByText("High performance")).toBeTruthy();
   });
 
-  it("warnings show a counted banner plus featured cards above the archive", async () => {
+  it("warnings show a counted banner plus featured cards above the remaining settings", async () => {
     apiMock.systemChecks.mockResolvedValue(threeWarns);
     apiMock.getSettings.mockResolvedValue(settings());
     render(React.createElement(ChecksView, { active: true, onOpenTool: vi.fn() }));
     await screen.findByText(en.healthNeedsTitle(3));
     expect(screen.getByText(en.healthNeedsSub)).toBeTruthy();
-    // each warning repeats: once featured, once in the archive
+    const warn = screen.getByRole("heading", { name: en.checkWarnBadge }).closest("section")!;
+    const other = screen.getByRole("heading", { name: en.healthOtherSettings }).closest("section")!;
+    // each warning renders once, featured only
     for (const name of [en.checkPower, en.checkDvr, en.checkPagefile]) {
-      expect(screen.getAllByText(name)).toHaveLength(2);
+      expect(screen.getAllByText(name)).toHaveLength(1);
+      expect(within(warn as HTMLElement).getByText(name)).toBeTruthy();
+      expect(within(other as HTMLElement).queryByText(name)).toBeNull();
     }
-    // the healthy row renders once (archive only, never featured)
+    // the healthy row renders once in the archive, never featured
     expect(screen.getAllByText(en.checkVt)).toHaveLength(1);
+    expect(within(other as HTMLElement).getByText(en.checkVt)).toBeTruthy();
   });
 
-  it("the archive keeps every open button (featured cards add, never move)", async () => {
+  it("every open button stays reachable (one per warning destination)", async () => {
     apiMock.systemChecks.mockResolvedValue(threeWarns);
     apiMock.getSettings.mockResolvedValue(settings());
     render(React.createElement(ChecksView, { active: true, onOpenTool: vi.fn() }));
     await screen.findByText(en.healthNeedsTitle(3));
-    // 3 destinations x 2 sections: moving a button instead of repeating
-    // it would silently cut the archive's deep-links in half
-    expect(screen.getAllByText(en.openInTools)).toHaveLength(6);
+    // 3 destinations, each rendered once in the attention section: the
+    // healthy archive below carries no shortcuts
+    const warn = screen.getByRole("heading", { name: en.checkWarnBadge }).closest("section")!;
+    const other = screen.getByRole("heading", { name: en.healthOtherSettings }).closest("section")!;
+    expect(screen.getAllByText(en.openInTools)).toHaveLength(3);
+    expect(within(warn as HTMLElement).getAllByText(en.openInTools)).toHaveLength(3);
+    expect(within(other as HTMLElement).queryByText(en.openInTools)).toBeNull();
   });
 
   it("the banner carries no manual refresh (poll plus focus own it)", async () => {
@@ -183,12 +192,12 @@ describe("ChecksView health summary", () => {
     });
     apiMock.getSettings.mockResolvedValue(settings());
     render(React.createElement(ChecksView, { active: true, onOpenTool: vi.fn() }));
-    // warn card (featured + archive) with the composed state line
-    expect(await screen.findAllByText(en.checkHvci)).toHaveLength(2);
+    // warn card (featured once) with the composed state line
+    expect(await screen.findAllByText(en.checkHvci)).toHaveLength(1);
     const states = await screen.findAllByText(
       (_, el) => el?.textContent === `${en.checkHvciOn} · ${en.tweakHvciPendingBadge}`,
     );
-    expect(states).toHaveLength(2);
+    expect(states).toHaveLength(1);
     expect(states[0].getAttribute("class")).toContain("switch-state");
   });
 
