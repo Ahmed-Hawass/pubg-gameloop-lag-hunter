@@ -34,6 +34,17 @@ function formatter(lang: LangCode, hour12: boolean, seconds: boolean): Intl.Date
     convention ("2:30 PM" / "14:30" / "2:30:05 PM"). Anything
     unparseable comes back verbatim: a clock line never goes blank and
     never throws, whatever a future producer stores. */
+/** Display a stored "YYYY-MM-DD HH:MM" session stamp under the OS clock
+    convention. The date half stays untouched; the time half goes through
+    formatClockTime. Anything without a date/time split returns verbatim. */
+export function formatStoredDate(stamp: string, hour12: boolean, lang: LangCode): string {
+  const space = stamp.indexOf(" ");
+  if (space <= 0) return stamp;
+  const date = stamp.slice(0, space);
+  const time = stamp.slice(space + 1);
+  return `${date} ${formatClockTime(time, hour12, lang)}`;
+}
+
 export function formatClockTime(time: string, hour12: boolean, lang: LangCode): string {
   const parts = time.split(":");
   if (parts.length < 2 || parts.length > 3) return time;

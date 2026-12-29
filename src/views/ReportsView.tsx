@@ -8,7 +8,7 @@ import { api, type FriendlyReport, type SessionEntry } from "../bridge";
 import { errorDialog, toErrorBody } from "../errors";
 import { useLang } from "../i18n";
 import { useHour12 } from "../useHour12";
-import { formatClockTime } from "../clock";
+import { formatClockTime, formatStoredDate } from "../clock";
 
 /** moment dot severity from the engine kind (no backend change - the
     kinds are a closed, documented set): sustained drops read danger,
@@ -313,6 +313,7 @@ export function ReportsView(props: {
   // ---- report reader ------------------------------------------------
   if (report) {
     const meta = outcomeMeta[report.outcome] ?? outcomeMeta.partial;
+    const reportDate = formatStoredDate(report.date, hour12 ?? false, lang);
     // findings carry keys - translate; fall back to the backend's English text
     return (
       <div className="reports">
@@ -321,7 +322,7 @@ export function ReportsView(props: {
             <span className="page-head-text">
               <span className="page-head-title">{t.sessionReport}</span>
               <span className="page-head-sub">
-                {report.date} · {fmtListDur(report.duration_sec, { m: t.minUnit, s: t.secUnit })} · {t.sampleCount(report.samples)}
+                {reportDate} · {fmtListDur(report.duration_sec, { m: t.minUnit, s: t.secUnit })} · {t.sampleCount(report.samples)}
               </span>
             </span>
             <div className={`badge report-badge badge-${meta.tone}`}>
@@ -499,6 +500,7 @@ export function ReportsView(props: {
           <ul className="card session-list">
             {entries.map((e) => {
               const meta = outcomeMeta[e.outcome] ?? outcomeMeta.partial;
+              const rowDate = formatStoredDate(e.date, hour12 ?? false, lang);
               return (
                 <li key={e.id} className={loadingId === e.id ? "is-loading" : ""}>
                   {/* accessible row: a dedicated open button plus a delete
@@ -506,7 +508,7 @@ export function ReportsView(props: {
                   <button
                     type="button"
                     className="focus-ring-inset sl-open"
-                    aria-label={t.reportOpenLabel(e.date, meta.label)}
+                    aria-label={t.reportOpenLabel(rowDate, meta.label)}
                     ref={rowRef(e.id)}
                     onClick={() => openReport(e.id)}
                   >
@@ -522,7 +524,7 @@ export function ReportsView(props: {
                       )}
                     </span>
                     <span className="sl-main">
-                      <span className="sl-date">{e.date}</span>
+                      <span className="sl-date">{rowDate}</span>
                       <span className="sl-sub">
                         {fmtListDur(e.duration_sec, { m: t.minUnit, s: t.secUnit })} · {t.sampleCount(e.samples)}
                       </span>

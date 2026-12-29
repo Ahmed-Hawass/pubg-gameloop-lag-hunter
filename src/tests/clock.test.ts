@@ -4,7 +4,7 @@
 // verbatim (a clock line never goes blank, never throws).
 
 import { describe, expect, it } from "vitest";
-import { formatClockTime } from "../clock";
+import { formatClockTime, formatStoredDate } from "../clock";
 
 describe("formatClockTime", () => {
   it("converts HH:MM under the 12-hour convention", () => {
@@ -37,5 +37,21 @@ describe("formatClockTime", () => {
       expect(formatClockTime(bad, true, "en")).toBe(bad);
       expect(formatClockTime(bad, false, "ar")).toBe(bad);
     }
+  });
+});
+
+describe("formatStoredDate", () => {
+  it("converts the time half of a stored session stamp under the 12-hour clock", () => {
+    expect(formatStoredDate("2026-09-25 14:30", true, "en")).toBe("2026-09-25 2:30 PM");
+    expect(formatStoredDate("2026-09-25 09:15", true, "ar")).toBe("2026-09-25 9:15 ص");
+  });
+
+  it("keeps 24-hour stamps pixel-identical", () => {
+    expect(formatStoredDate("2026-09-25 14:30", false, "en")).toBe("2026-09-25 14:30");
+  });
+
+  it("returns stamps without a date/time split verbatim", () => {
+    expect(formatStoredDate("garbage", true, "en")).toBe("garbage");
+    expect(formatStoredDate("2026-09-25", true, "en")).toBe("2026-09-25");
   });
 });

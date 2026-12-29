@@ -148,6 +148,29 @@ describe("ReportsView", () => {
     );
   });
 
+  it("formats session rows and the report header with the OS 12-hour clock", async () => {
+    const user = userEvent.setup();
+    apiMock.sessionEntries.mockResolvedValue(entries);
+    apiMock.loadReport.mockResolvedValue({ ...report, id: "session-1", date: "2026-09-25 10:00" });
+    open({}, true);
+    await screen.findByText("2026-09-25 10:00 AM");
+    expect(screen.queryByText("2026-09-25 10:00")).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: `${en.reportOpenLabel("2026-09-25 10:00 AM", en.clean)}`,
+      }),
+    ).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", {
+        name: `${en.reportOpenLabel("2026-09-25 10:00 AM", en.clean)}`,
+      }),
+    );
+    await screen.findByText(en.sessionReport);
+    expect(document.querySelector(".page-head-sub")?.textContent).toContain(
+      "2026-09-25 10:00 AM",
+    );
+  });
+
   it("a partial scan keeps its partial badge even when it captured spikes", async () => {
     const user = userEvent.setup();
     const partialEntry: SessionEntry = {
@@ -381,9 +404,9 @@ describe("ReportsView", () => {
       highlights: [{ kind: "spike", clock: "14:30:05", dur_sec: 5 }],
     });
     open({}, true);
-    await screen.findByText("2026-09-25 10:00");
+    await screen.findByText("2026-09-25 10:00 AM");
     await user.click(
-      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00 AM", en.lagCaptured)}` }),
     );
     await screen.findByText(en.keyMoments);
     // production shape in, converted pixels out (empty clocks stay empty)
