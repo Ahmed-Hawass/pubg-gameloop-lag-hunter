@@ -3,7 +3,7 @@
 // shell (never opening on stale data), and a failed check says so.
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
@@ -57,6 +57,25 @@ describe("AboutView updates", () => {
     await user.click(screen.getByText(en.aboutCheckUpdate));
     await screen.findByText(en.aboutUpToDate);
     expect(onOpenUpdateModal).not.toHaveBeenCalled();
+  });
+
+  it("clears the latest-version message after a short delay", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMock.checkUpdate.mockResolvedValue(null);
+      open(null);
+      await act(async () => {
+        fireEvent.click(screen.getByText(en.aboutCheckUpdate));
+        await Promise.resolve();
+      });
+      expect(screen.getByText(en.aboutUpToDate)).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(screen.queryByText(en.aboutUpToDate)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a found release goes up to the shell first, then opens the modal", async () => {
