@@ -29,6 +29,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Checking for updates now clears the you're on the latest version message after a few seconds instead of leaving it on the page.
+- Session lists and report headers now follow the Windows 12-hour clock setting like key moments already do.
 - Danger and warning text is readable in both themes: filled danger buttons, the dialog confirmation, the End task and Delete all actions, and the running key-moments pill now use their theme's readable state ink and stay legible on hover and with light Windows accent colors.
 - Report and session rows now count samples correctly in Arabic, following singular, dual, and plural numbers.
 - The report reader toggle now says Show key moments and Hide key moments instead of event log.
