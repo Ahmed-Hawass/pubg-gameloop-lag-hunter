@@ -53,6 +53,15 @@ export function AboutView(props: {
     }
   }, [updateInfo]);
 
+  // "you're on the latest version" is a transient confirmation, not a
+  // standing status: the page stays mounted, so without this it would
+  // survive tab switches and stay until the app closes
+  useEffect(() => {
+    if (result !== "latest") return;
+    const timer = window.setTimeout(() => setResult(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [result]);
+
   // manual check: same engine command as startup; a found update is handed
   // UP to App first (it may differ from / replace the stale startup result),
   // then the modal opens on the fresh data (manual checks ignore
