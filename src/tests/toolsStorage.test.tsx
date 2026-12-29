@@ -72,7 +72,7 @@ describe("ToolsView storage card", () => {
     expect(document.querySelector(".health-banner.ok")).toBeTruthy();
     // holding: archive only, no featured section
     expect(screen.queryByText(en.checkWarnBadge)).toBeNull();
-    expect(screen.getByText(en.storageAllTitle)).toBeTruthy();
+    expect(screen.getByText(en.storageOtherOptions)).toBeTruthy();
   });
 
   it("landing card badges the live sense state", async () => {
@@ -140,15 +140,13 @@ describe("ToolsView storage card", () => {
     await screen.findByText(en.tweakBannerNeeds(1));
     expect(screen.getByText(en.tweakBannerNeedsSub)).toBeTruthy();
     expect(document.querySelector(".health-banner.warn")).toBeTruthy();
-    // general pattern even for one row: featured attention plus full
-    // archive (the same deliberate repeat as gaming), banner above both.
-    // ("Needs attention" also rides the row's own badge, so the title
-    // is read off its section heading, not by bare text.)
+    // general pattern even for one row: the off row is featured once and
+    // the empty archive section (no remaining options) is hidden entirely
     expect(document.querySelector("section .health-section-title")?.textContent).toBe(
       en.checkWarnBadge,
     );
-    expect(screen.getByText(en.storageAllTitle)).toBeTruthy();
-    expect(screen.getAllByText(en.tweakSsTitle)).toHaveLength(2);
+    expect(screen.queryByText(en.storageOtherOptions)).toBeNull();
+    expect(screen.getAllByText(en.tweakSsTitle)).toHaveLength(1);
   });
 
   it("storage section opens under a standing header with the card below it", async () => {

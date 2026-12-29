@@ -25,17 +25,17 @@ export function VerdictBanner(props: { ok: boolean; title: string; sub: string }
   );
 }
 
-/** one attention row: the caller owns the element, this owns the keys
-    (featured and archive suffixes can never collide or drift). */
+/** one attention row: the caller owns the element, this owns the keys. */
 export interface AttentionRow {
   id: string;
   el: ReactNode;
 }
 
-/** featured warnings above the full archive (summary plus archive, never
-    instead of it). Visibility of the whole block stays with the caller
-    (Storage hides its archive while unread); an empty warn list hides
-    the featured section everywhere. */
+/** warnings needing attention above the remaining rows: every row renders
+    once, either featured (matching a warn id) or in the archive below.
+    An empty warn list hides the featured section; an empty remaining list
+    with no tail hides the archive section. Visibility of the whole block
+    stays with the caller (Storage hides it while unread). */
 export function SummaryArchive(props: {
   warnTitle: string;
   archiveTitle: string;
@@ -43,11 +43,16 @@ export function SummaryArchive(props: {
   all: AttentionRow[];
   /** extra archive tail (revealed-unsupported rows): caller-keyed */
   tail?: ReactNode;
+  /** the whole block (featured + archive) for deep-link row lookups */
   listRef?: RefObject<HTMLDivElement | null>;
 }) {
   const { warnTitle, archiveTitle, warn, all, tail, listRef } = props;
+  const warnIds = new Set(warn.map((r) => r.id));
+  const rest = all.filter((r) => !warnIds.has(r.id));
+  const hasTail = Array.isArray(tail) ? tail.length > 0 : Boolean(tail);
+  const showArchive = rest.length > 0 || hasTail;
   return (
-    <>
+    <div className="summary-archive" ref={listRef}>
       {warn.length > 0 ? (
         <section>
           <h3 className="health-section-title">{warnTitle}</h3>
@@ -58,16 +63,18 @@ export function SummaryArchive(props: {
           </div>
         </section>
       ) : null}
-      <section>
-        <h3 className="health-section-title">{archiveTitle}</h3>
-        <div className="check-list" ref={listRef}>
-          {all.map((r) => (
-            <Fragment key={`${r.id}-archive`}>{r.el}</Fragment>
-          ))}
-          {tail}
-        </div>
-      </section>
-    </>
+      {showArchive ? (
+        <section>
+          <h3 className="health-section-title">{archiveTitle}</h3>
+          <div className="check-list">
+            {rest.map((r) => (
+              <Fragment key={`${r.id}-archive`}>{r.el}</Fragment>
+            ))}
+            {tail}
+          </div>
+        </section>
+      ) : null}
+    </div>
   );
 }
 

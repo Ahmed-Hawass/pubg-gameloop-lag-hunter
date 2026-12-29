@@ -122,7 +122,6 @@ describe("selection whitelist (base.css)", () => {
       ".empty-title",
       ".empty-hint",
       ".page-head-sub",
-      ".checks-hint",
       ".tool-note",
     ]) {
       expect(css).toContain(selector);

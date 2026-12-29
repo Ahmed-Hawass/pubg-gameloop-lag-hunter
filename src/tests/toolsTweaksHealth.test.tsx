@@ -1,7 +1,7 @@
 // tests/toolsTweaksHealth.test.tsx - the gaming rows follow the health
 // pattern: one-glance banner derived from the rendered rows, off-rows
-// repeated featured above the archive (never moved), row copy is the
-// name alone with the definition behind the (?) button.
+// featured once above the remaining options, row copy is the name alone
+// with the definition behind the (?) button.
 
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -66,8 +66,8 @@ async function openGamingWith(states: ReturnType<typeof tweakStates>) {
     }),
   );
   await user.click(screen.getByText(en.toolGamingTweaks));
-  // an off DVR renders twice (featured + archive): wait for all of them
-  await screen.findAllByText(en.tweakDvrTitle);
+  // an off DVR renders once (featured): wait for it
+  await screen.findByText(en.tweakDvrTitle);
   return { user };
 }
 
@@ -76,17 +76,22 @@ describe("ToolsView gaming summary", () => {
     await openGamingWith(allOn);
     expect(screen.getByText(en.tweakBannerGood)).toBeTruthy();
     expect(screen.getByText(en.tweakBannerGoodSub)).toBeTruthy();
-    expect(screen.getByText(en.tweakAllTweaks)).toBeTruthy();
+    expect(screen.getByText(en.tweakOtherTweaks)).toBeTruthy();
     expect(screen.queryByText(en.checkWarnBadge)).toBeNull();
   });
 
-  it("an off row shows a counted banner and repeats featured", async () => {
+  it("an off row shows a counted banner and appears featured once", async () => {
     await openGamingWith({ ...allOn, game_dvr_enabled: true });
     expect(screen.getByText(en.tweakBannerNeeds(1))).toBeTruthy();
     expect(screen.getByText(en.tweakBannerNeedsSub)).toBeTruthy();
-    // featured + archive, never moved out of the archive
-    expect(screen.getAllByText(en.tweakDvrTitle)).toHaveLength(2);
+    // featured section holds the off row once; the archive holds the rest
+    const warn = screen.getByRole("heading", { name: en.checkWarnBadge }).closest("section")!;
+    const other = screen.getByRole("heading", { name: en.tweakOtherTweaks }).closest("section")!;
+    expect(screen.getAllByText(en.tweakDvrTitle)).toHaveLength(1);
+    expect(warn.textContent).toContain(en.tweakDvrTitle);
+    expect(other.textContent).not.toContain(en.tweakDvrTitle);
     expect(screen.getAllByText(en.tweakGameModeTitle)).toHaveLength(1);
+    expect(other.textContent).toContain(en.tweakGameModeTitle);
   });
 
   it("the definition lives behind the (?) button, not on the row", async () => {

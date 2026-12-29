@@ -132,6 +132,9 @@ describe("ReportsView", () => {
     await screen.findByText("2026-09-25 10:00");
     // durations read naturally, spike counts ride the badge
     expect(screen.getByText(en.spikeCount(2))).toBeTruthy();
+    expect(
+      screen.getByText((_, el) => el?.className === "sl-sub" && el.textContent?.includes(en.sampleCount(125)) === true),
+    ).toBeTruthy();
     await user.click(
       screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 11:00", en.lagCaptured)}` }),
     );
@@ -139,6 +142,57 @@ describe("ReportsView", () => {
     await screen.findByText(en.diagnoses.disk_wait.title);
     expect(screen.queryByText("backend english")).toBeNull();
     expect(screen.getByText(en.sessionReport)).toBeTruthy();
+    // the header composes the same date, duration and sample count line
+    expect(document.querySelector(".page-head-sub")?.textContent).toContain(
+      en.sampleCount(125),
+    );
+  });
+
+  it("a partial scan keeps its partial badge even when it captured spikes", async () => {
+    const user = userEvent.setup();
+    const partialEntry: SessionEntry = {
+      id: "session-4",
+      date: "2026-09-25 13:00",
+      duration_sec: 45,
+      samples: 45,
+      lag_spikes: 3,
+      outcome: "partial",
+    };
+    const issuesEntry: SessionEntry = {
+      id: "session-5",
+      date: "2026-09-25 14:00",
+      duration_sec: 60,
+      samples: 60,
+      lag_spikes: 0,
+      outcome: "issues",
+    };
+    apiMock.sessionEntries.mockResolvedValue([partialEntry, issuesEntry]);
+    apiMock.loadReport.mockResolvedValue({
+      ...report,
+      id: "session-4",
+      date: "2026-09-25 13:00",
+      duration_sec: 45,
+      samples: 45,
+      lag_spikes: 3,
+      outcome: "partial",
+    });
+    open();
+    await screen.findByText("2026-09-25 13:00");
+    // the list badge says partial, never the raw spike count
+    expect(screen.getByText(en.partial)).toBeTruthy();
+    expect(screen.getByText(en.findings)).toBeTruthy();
+    expect(screen.queryByText(en.spikeCount(3))).toBeNull();
+    // interrupted (partial) rows keep the clock icon; issues rows wear the
+    // file-warning icon, so the two warn-tone outcomes never read alike
+    const icons = Array.from(document.querySelectorAll(".sl-icon.sl-icon-warn svg"));
+    expect(icons).toHaveLength(2);
+    expect(icons[0]).toHaveClass("lucide-clock");
+    expect(icons[1]).toHaveClass("lucide-file-warning");
+    await user.click(
+      screen.getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 13:00", en.partial)}` }),
+    );
+    await screen.findByText(en.sessionReport);
+    expect(document.querySelector(".report-badge")?.textContent).toBe(en.partial);
   });
 
   it("Back returns focus to the session row", async () => {
@@ -310,13 +364,13 @@ describe("ReportsView", () => {
     expect(items[0].classList.contains("hl-bad")).toBe(true);
     expect(items[1].classList.contains("hl-warn")).toBe(true);
     expect(items[2].className).toBe("");
-    expect(screen.getByText(en.hideEventLog)).toBeTruthy();
-    await user.click(screen.getByText(en.hideEventLog));
-    expect(screen.getByText(en.showEventLog)).toBeTruthy();
+    expect(screen.getByText(en.hideKeyMoments)).toBeTruthy();
+    await user.click(screen.getByText(en.hideKeyMoments));
+    expect(screen.getByText(en.showKeyMoments)).toBeTruthy();
     // the moment list hides with the toggle (same toggle as the monitor feed)
     expect(document.querySelector(".report-moments")).toBeNull();
-    await user.click(screen.getByText(en.showEventLog));
-    expect(screen.getByText(en.hideEventLog)).toBeTruthy();
+    await user.click(screen.getByText(en.showKeyMoments));
+    expect(screen.getByText(en.hideKeyMoments)).toBeTruthy();
   });
 
   it("key moments follow the OS convention on a 12-hour machine", async () => {

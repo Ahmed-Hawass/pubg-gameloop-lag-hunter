@@ -37,6 +37,10 @@ pub struct Settings {
     /// one explicitly in Settings.
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// "green" (the app's primary green, the default) | "system" (DWM
+    /// accent). Serde default keeps old files valid ("green").
+    #[serde(default = "default_accent")]
+    pub accent: String,
     /// sidebar collapsed (icons-only rail)
     pub sidebar_collapsed: bool,
     /// first-run welcome screen done - never shown again after the first launch
@@ -125,6 +129,7 @@ impl Default for Settings {
             auto_stop_minutes: 5,
             language: "auto".into(),
             theme: default_theme(),
+            accent: default_accent(),
             sidebar_collapsed: false,
             onboarding_done: false,
             game_advice_done: false,
@@ -211,6 +216,7 @@ fn sanitize_settings(mut s: Settings) -> Settings {
     s.version = SETTINGS_VERSION;
     s.language = normalize_language(&s.language);
     s.theme = normalize_theme(&s.theme);
+    s.accent = normalize_accent(&s.accent);
     s.auto_stop_minutes = clamp_auto_stop(s.auto_stop_minutes);
     s.ui_zoom_pct = clamp_ui_zoom(s.ui_zoom_pct);
     if let Some(r) = s.win_rect {
@@ -352,6 +358,21 @@ pub fn default_theme() -> String {
     "auto".into()
 }
 
+/// Accent values the UI can send. Unknown values mean "green" (the app's
+/// primary green, also the default) - the same rule the frontend's
+/// normalizeAccentSetting applies, so the two sides can never disagree on
+/// a stored value.
+pub fn normalize_accent(accent: &str) -> String {
+    match accent {
+        "system" => "system".into(),
+        _ => "green".into(),
+    }
+}
+
+pub fn default_accent() -> String {
+    "green".into()
+}
+
 /// Validate + clamp a UI zoom choice coming from the UI (percent).
 /// The UI snaps to its own fixed levels before sending; the engine only
 /// guards the range, so the two sides share no level table to drift.
@@ -419,6 +440,7 @@ mod tests {
             auto_stop_minutes: 10,
             language: "ar".into(),
             theme: "dark".into(),
+            accent: "green".into(),
             sidebar_collapsed: true,
             onboarding_done: true,
             game_advice_done: true,
@@ -440,6 +462,7 @@ mod tests {
         assert!(!retire);
         assert_eq!(back.language, "ar");
         assert_eq!(back.theme, "dark");
+        assert_eq!(back.accent, "green");
         assert_eq!(back.auto_stop_minutes, 10);
         assert!(back.onboarding_done);
         assert!(back.game_advice_done);
@@ -484,6 +507,7 @@ mod tests {
             auto_stop_minutes: 60,
             language: "ar".into(),
             theme: "light".into(),
+            accent: "system".into(),
             sidebar_collapsed: false,
             onboarding_done: true,
             game_advice_done: true,
@@ -508,6 +532,7 @@ mod tests {
         let back: Settings = serde_json::from_str(&text).unwrap();
         assert_eq!(back.language, "ar");
         assert_eq!(back.theme, "light");
+        assert_eq!(back.accent, "system");
         assert_eq!(back.auto_stop_minutes, 60);
         assert_eq!(back.version, 3);
         assert_eq!(back.announced_update_version.as_deref(), Some("1.3.0"));
@@ -543,6 +568,7 @@ mod tests {
         assert!(back.dismissed_cards.is_empty());
         assert_eq!(back.ui_zoom_pct, 100);
         assert!(!back.show_unsupported);
+        assert_eq!(back.accent, "green");
     }
 
     #[test]
@@ -585,6 +611,26 @@ mod tests {
         assert_eq!(normalize_theme("dark"), "dark");
         assert_eq!(normalize_theme("blue"), "auto");
         assert_eq!(normalize_theme(""), "auto");
+    }
+
+    #[test]
+    fn accent_defaults_to_green_and_normalizes_system() {
+        assert_eq!(normalize_accent("green"), "green");
+        assert_eq!(normalize_accent("system"), "system");
+        assert_eq!(normalize_accent("purple"), "green");
+        assert_eq!(normalize_accent(""), "green");
+        assert_eq!(default_accent(), "green");
+        // an old v3 file without the accent key loads on the primary green
+        let old = serde_json::json!({
+            "version": 3,
+            "auto_stop_minutes": 5,
+            "language": "auto",
+            "theme": "dark",
+            "sidebar_collapsed": false,
+            "onboarding_done": true
+        });
+        let back: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(back.accent, "green");
     }
 
     #[test]
@@ -661,6 +707,7 @@ mod tests {
             ui_zoom_pct: 4294967295,
             language: "x".repeat(10_000),
             theme: "blue".into(),
+            accent: "purple".into(),
             dismissed_cards: vec!["ok".into(), "".into(), "y".repeat(100)],
             announced_update_version: Some("v".repeat(100)),
             previous_power_guid: Some("g".repeat(100)),
@@ -677,6 +724,7 @@ mod tests {
         assert_eq!(clean.ui_zoom_pct, 125);
         assert_eq!(clean.language, "auto");
         assert_eq!(clean.theme, "auto");
+        assert_eq!(clean.accent, "green");
         assert_eq!(clean.dismissed_cards, vec!["ok".to_string()]);
         assert_eq!(clean.announced_update_version, None);
         assert_eq!(clean.previous_power_guid, None);

@@ -166,20 +166,22 @@ export const en = {
   } as Record<string, (v: number) => string>,
 
   menu: "Menu",
-  collapseMenu: "Collapse menu",
-  expandMenu: "Expand menu",
   monitor: "Monitor",
   system: "System",
   topProcesses: "Top processes",
   systemHealth: "System health",
   reports: "Reports",
   settings: "Settings",
+  settingsHint: "Adjust how the app looks, its language, and what this PC shows you.",
   about: "About",
   language: "Language",
   theme: "Theme",
   themeAuto: "Automatic",
   themeDark: "Dark",
   themeLight: "Light",
+  accentTitle: "Accent color",
+  accentSystem: "System color",
+  accentGreen: "Primary green",
   /** interface zoom group (Small/Default/Large pills, same segmented
       control as language and theme; shortcuts mirror these steps) */
   zoomTitle: "Interface size",
@@ -398,9 +400,9 @@ export const en = {
   healthAllGoodSub: "Nothing on this PC is holding your game back",
   healthNeedsTitle: (n: number) => `${n} ${n === 1 ? "setting needs" : "settings need"} attention`,
   healthNeedsSub: "Everything else looks good",
-  /** header above the full archive list (attention cards repeat above it
-      as the featured summary, so this labels what follows, not a filter) */
-  healthAllSettings: "All settings",
+  /** header above the rows that did not need attention: the warnings sit
+      in their own section above, so this labels the remaining settings */
+  healthOtherSettings: "Other settings",
   powerOk: (name: string) => name,
   powerWarn: (name: string) => `${name}: switch to High performance for stable frame rates`,
   pagefileAuto: "Managed automatically by Windows",
@@ -545,10 +547,10 @@ export const en = {
   tweakBannerGoodSub: "Every tweak is at its recommended setting",
   tweakBannerNeeds: (n: number) => `${n} ${n === 1 ? "tweak needs" : "tweaks need"} attention`,
   tweakBannerNeedsSub: "Everything else is optimized",
-  storageAllTitle: "All storage options",
-  /** header above the full archive list (attention rows repeat above it
-      as the featured summary, so this labels what follows, not a filter) */
-  tweakAllTweaks: "All tweaks",
+  storageOtherOptions: "Other storage options",
+  /** header above the rows that did not need attention: the warnings sit
+      in their own section above, so this labels the remaining tweaks */
+  tweakOtherTweaks: "Other tweaks",
   /** reason line under a greyed-out row whose precondition the user can
       fix (GameLoop exes not resolved) - never shown for rows that can
       never work here (those hide instead) */
@@ -587,6 +589,8 @@ export const en = {
   cleanupPartialNote:
     "A ~ mark means Windows blocked reading some files, so the number counts only what could be read.",
   cleanupFreed: (mb: number) => `Freed ${mb} MB, measured before and after.`,
+  /** heading over the per-place freed rows on the cleaned payoff */
+  cleanupFreedByPlace: "Freed by place",
   cleanupUnmeasured:
     "Windows also wouldn't let us measure some of the space freed, so it isn't included in the number above.",
   /** scanned hero + cleaned payoff labels (the numbers ride their own
@@ -682,9 +686,9 @@ export const en = {
   /** fallback for a stored duration outside the four presets */
   minutesShort: (n: number) => `${n} min`,
   fixLabel: "Fix:",
-  /** collapsible event log toggle (Reports shares the same pair) */
-  showEventLog: "Show event log",
-  hideEventLog: "Hide event log",
+  /** collapsible key-moments list toggle in the report reader */
+  showKeyMoments: "Show key moments",
+  hideKeyMoments: "Hide key moments",
 
   // ---- monitor: idle state (one centered column: the session plan) ----
   scanPlanKicker: "Ready to scan",
@@ -801,7 +805,7 @@ export const en = {
   findings: "Findings",
   lagCaptured: "Lag captured",
   partial: "Partial",
-  samples: "samples",
+  sampleCount: (n: number) => `${n} sample${n === 1 ? "" : "s"}`,
   spikeCount: (n: number) => `${n} spike${n === 1 ? "" : "s"}`,
 };
 

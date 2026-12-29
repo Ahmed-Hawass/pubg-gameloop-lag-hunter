@@ -252,7 +252,7 @@ function StartupRow(props: {
       </span>
       <button
         type="button"
-        className={`focus-ring row-act startup-state${e.enabled ? " proc-end" : " startup-act"}`}
+        className={`focus-ring row-act startup-state${e.enabled ? "" : " startup-act"}`}
         disabled={busy}
         aria-label={label}
         onClick={() => {

@@ -4,7 +4,7 @@
 // selection language: filled green on the active segment, nothing else.
 
 import { useEffect, useState } from "react";
-import { Eye, Languages, Lightbulb, RotateCcw, SunMoon, ZoomIn } from "lucide-react";
+import { Eye, Languages, Lightbulb, Palette, RotateCcw, SunMoon, ZoomIn } from "lucide-react";
 import { Button, Hint } from "../components/components";
 import { api } from "../bridge";
 import { useLang, type LangSetting } from "../i18n";
@@ -12,14 +12,19 @@ import { INTRO_CARDS_EVENT } from "../useIntroCard";
 import { ZOOM_LEVELS } from "../useUiZoom";
 import { useRovingRadio } from "../useRovingRadio";
 import type { ThemeSetting } from "../theme";
+import type { AccentSetting } from "../accent";
 
 /** the two on/off choices: a boolean[] (not a tuple) so the hook's value
     type is plain boolean, matching the persisted setting */
 const SHOW_UNSUPPORTED_VALUES: boolean[] = [false, true];
+const ACCENT_VALUES: AccentSetting[] = ["system", "green"];
 
 export function SettingsView(props: {
   theme: ThemeSetting;
   onThemeChange: (v: ThemeSetting) => void;
+  /** accent choice: Windows system accent or the app's primary green */
+  accent: AccentSetting;
+  onAccentChange: (v: AccentSetting) => void;
   /** true while the Settings tab is the visible one (the re-show group
       re-reads on every visit: dismissals happen on other tabs while
       this view stays mounted, so a launch-time read would go stale) */
@@ -34,7 +39,17 @@ export function SettingsView(props: {
   onShowUnsupportedChange: (show: boolean) => void;
 }) {
   const { t, setting, setLanguage } = useLang();
-  const { theme, onThemeChange, active, zoom, onZoomChange, showUnsupported, onShowUnsupportedChange } = props;
+  const {
+    theme,
+    onThemeChange,
+    accent,
+    onAccentChange,
+    active,
+    zoom,
+    onZoomChange,
+    showUnsupported,
+    onShowUnsupportedChange,
+  } = props;
   /** friendly names for the fixed steps (unknown future steps fall
       back to their number, never a wrong word) */
   const zoomLabels: Record<number, string> = {
@@ -99,6 +114,15 @@ export function SettingsView(props: {
     theme,
     onThemeChange,
   );
+  const accentOptions: { key: AccentSetting; label: string }[] = [
+    { key: "system", label: t.accentSystem },
+    { key: "green", label: t.accentGreen },
+  ];
+  const accentRadio = useRovingRadio(
+    ACCENT_VALUES,
+    accent,
+    onAccentChange,
+  );
   const zoomRadio = useRovingRadio(ZOOM_LEVELS, zoom, onZoomChange);
   const unsupportedRadio = useRovingRadio(
     SHOW_UNSUPPORTED_VALUES,
@@ -108,6 +132,12 @@ export function SettingsView(props: {
 
   return (
     <div className="settings-page">
+      <div className="page-head">
+        <span className="page-head-text">
+          <span className="page-head-title">{t.settings}</span>
+          <span className="page-head-sub">{t.settingsHint}</span>
+        </span>
+      </div>
       {/* one card for every personal preference (today language and
           theme, tomorrow's settings land in here too) */}
       <div className="card settings-card">
@@ -159,6 +189,32 @@ export function SettingsView(props: {
                 tabIndex={themeRadio.tabIndexFor(o.key)}
                 ref={(el) => themeRadio.setItemRef(o.key, el)}
                 onClick={() => onThemeChange(o.key)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="settings-group">
+          <h3 className="settings-group-title">
+            <Palette size={13} />
+            {t.accentTitle}
+          </h3>
+          <div
+            className="lang-segment"
+            role="radiogroup"
+            aria-label={t.accentTitle}
+            onKeyDown={accentRadio.onKeyDown}
+          >
+            {accentOptions.map((o) => (
+              <button
+                key={o.key}
+                className={`focus-ring-inset lang-seg ${accent === o.key ? "is-active" : ""}`}
+                role="radio"
+                aria-checked={accent === o.key}
+                tabIndex={accentRadio.tabIndexFor(o.key)}
+                ref={(el) => accentRadio.setItemRef(o.key, el)}
+                onClick={() => onAccentChange(o.key)}
               >
                 {o.label}
               </button>

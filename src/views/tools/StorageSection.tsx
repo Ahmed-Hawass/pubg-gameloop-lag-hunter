@@ -1,8 +1,9 @@
 // StorageSection.tsx - the storage details page: live-mirrored option
-// rows under a one-glance banner like the gaming page. The full general
-// pattern holds (banner, featured attention, full archive): future
-// options join the rows below, nothing restructures. The rows own
-// their read through useTweaks; this shell only gates the first paint.
+// rows under a one-glance banner like the gaming page. The general
+// pattern holds (banner, featured attention, remaining options archived
+// once): future options join the rows below, nothing restructures. The
+// rows own their read through useTweaks; this shell only gates the
+// first paint.
 
 import { useEffect, type ReactNode } from "react";
 import { Recycle, RotateCw } from "lucide-react";
@@ -91,10 +92,11 @@ export function StorageSection(props: {
     );
   }
 
-  /** one row per storage option: the attention section and the full
-      archive render the SAME row below (edit once, both follow). A row
-      counts as needing attention only when rendered AND off - the same
-      rule as the gaming page, so future options slot in untouched. */
+  /** one row per storage option: the attention section and the
+      remaining-options archive share the SAME row below (edit once,
+      both follow). A row counts as needing attention only when rendered
+      AND off - the same rule as the gaming page, so future options slot
+      in untouched. */
   type StorageRow = { id: string; off: boolean; el: ReactNode };
   const rows: StorageRow[] = [];
   if (tweaks.ssOn !== null) {
@@ -143,12 +145,12 @@ export function StorageSection(props: {
           sub={offRows.length === 0 ? t.tweakBannerGoodSub : t.tweakBannerNeedsSub}
         />
       ) : null}
-      {/* featured off-rows: the same rows as the archive below,
-          repeated deliberately (summary plus archive, not instead of it) */}
+      {/* featured off-rows above the remaining ones: each row renders once,
+          either as a warning or in the archive below */}
       {rows.length > 0 ? (
         <SummaryArchive
           warnTitle={t.checkWarnBadge}
-          archiveTitle={t.storageAllTitle}
+          archiveTitle={t.storageOtherOptions}
           warn={offRows.map((r) => ({ id: r.id, el: r.el }))}
           all={rows.map((r) => ({ id: r.id, el: r.el }))}
         />

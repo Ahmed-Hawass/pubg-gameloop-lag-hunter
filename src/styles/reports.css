@@ -17,33 +17,10 @@
   letter-spacing: -0.01em;
 }
 
-/* back button - shared .back-btn primitive, nothing page-specific left */
-/* reader back row mirrors the Tools header row: the button rides the
-   inline end (justify-content follows the reading direction, so RTL
-   mirrors for free), opposite where a title would sit */
-.report-back-row {
-  display: flex;
-  justify-content: flex-end;
-}
-
-/* report header - surface comes from .card, layout only below */
-.report-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 20px;
-}
-.report-head-title h2 {
-  font-size: 17px;
-  font-weight: 700;
-}
-.report-head-title p {
-  font-size: 12.5px;
-  color: var(--text-2);
-  margin-top: 3px;
-}
+/* report reader header: title + metadata + badge ride the shared
+   page-head inside .section-top, with back at the inline end */
 .report-badge {
+  margin-inline-start: auto;
   font-size: 12px;
   padding: 7px 12px;
 }
@@ -129,7 +106,7 @@
    red on hover - same language as the row delete buttons
    (sl-act-danger). Flat: no border in either state. */
 .btn.reports-delete-all:hover:not(:disabled) {
-  color: var(--danger);
+  color: var(--text-danger);
 }
 
 /* session row actions (delete only - folder is global now) */
@@ -146,7 +123,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--text-3);
 }
 .sl-act-danger:hover {
@@ -215,7 +192,7 @@
   display: flex;
   color: var(--text-3);
 }
-.sl-icon-ok { color: var(--primary); }
+.sl-icon-ok { color: var(--fill-success); }
 .sl-icon-bad {
   color: var(--danger);
 }

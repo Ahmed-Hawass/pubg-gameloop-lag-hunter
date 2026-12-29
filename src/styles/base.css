@@ -24,19 +24,46 @@ body {
   overflow: hidden;
 }
 
+/* Mica / Acrylic backdrop active: the WebView paints transparent and the
+   shell's translucent surface lets the OS material show through. Without
+   support the solid --bg above stays in place. */
+html[data-backdrop="on"],
+html[data-backdrop="on"] body {
+  background: transparent;
+}
+
 .num {
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 /* reduced motion: spinners freeze (they signal waiting, never progress),
-   and the update-dot halo holds still (the static ring stays - the
-   signal itself must never vanish). !important because base loads
-   before the rules that arm animations. */
+   entrance/pulse animations settle to their final frame (the static
+   ring stays - the signal itself must never vanish). !important because
+   base loads before the rules that arm animations. */
 @media (prefers-reduced-motion: reduce) {
   .spin,
   .empty-ico.spin svg,
   .sb-dot,
-  .about-dot {
+  .about-dot,
+  .about-heart,
+  .spec-card,
+  .proc-row,
+  .check-row,
+  .lang-segment,
+  .welcome-find,
+  .welcome-cost-tile,
+  .welcome-icon,
+  .about-mark-img,
+  .cleanup-summary,
+  .cleanup-row,
+  .cleanup-progress,
+  .cleanup-cleaned,
+  .cleanup-done,
+  .result-state,
+  .bg-note,
+  .dialog-overlay,
+  .dialog-box,
+  .hint-tooltip {
     animation: none !important;
   }
 }
@@ -58,7 +85,6 @@ textarea,
 .empty-title,
 .empty-hint,
 .page-head-sub,
-.checks-hint,
 .tool-note {
   user-select: text;
 }
@@ -69,7 +95,10 @@ textarea,
 }
 ::-webkit-scrollbar-thumb {
   background: var(--border-2);
-  border-radius: 2px;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--hover-border);
 }
 ::-webkit-scrollbar-track {
   background: transparent;

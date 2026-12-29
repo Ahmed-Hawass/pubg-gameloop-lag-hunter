@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 import { en } from "../locales/en";
 import App from "../App";
+import { accentTokens } from "../accent";
 import type { StatusPayload, UiState } from "../bridge";
 import { settings, systemInfo } from "./fixtures";
 
@@ -29,8 +30,10 @@ const apiMock = vi.hoisted(() => ({
   systemChecks: vi.fn(),
   sessionEntries: vi.fn(),
   setAutoStop: vi.fn(),
-  setSidebarCollapsed: vi.fn(),
+  systemAccentColor: vi.fn(),
+  setWindowBackdrop: vi.fn(),
   setTheme: vi.fn(),
+  setAccent: vi.fn(),
   setShowUnsupported: vi.fn(),
   clockHour12: vi.fn(),
   dismissIntroCard: vi.fn(),
@@ -91,6 +94,8 @@ vi.mock("../i18n", () => ({
 
 // 24-hour default file-wide (mounted views read the OS convention)
 apiMock.clockHour12.mockResolvedValue(false);
+apiMock.systemAccentColor.mockResolvedValue(null);
+apiMock.setWindowBackdrop.mockResolvedValue(false);
 apiMock.gameLoopInstallationStatus.mockResolvedValue("installed");
 // intro cards read the dismissal list on mount (always-mounted views)
 apiMock.getSettings.mockResolvedValue(settings());
@@ -444,40 +449,6 @@ describe("App pushed dialogs", () => {
     await screen.findByText(en.scanStop);
   });
 
-  it("an older failed sidebar toggle never undoes the newer choice", async () => {
-    const user = userEvent.setup();
-    boot({ status: "idle", ui: null });
-    await screen.findByText(en.scanIdleStart);
-    let rejectFirst!: (e: unknown) => void;
-    let resolveSecond!: () => void;
-    apiMock.setSidebarCollapsed
-      .mockReturnValueOnce(
-        new Promise<void>((_, reject) => {
-          rejectFirst = reject;
-        }),
-      )
-      .mockReturnValueOnce(
-        new Promise<void>((resolve) => {
-          resolveSecond = resolve;
-        }),
-      );
-    await user.click(screen.getByRole("button", { name: en.collapseMenu }));
-    await user.click(await screen.findByRole("button", { name: en.expandMenu }));
-    await act(async () => {
-      resolveSecond();
-    });
-    await screen.findByRole("button", { name: en.collapseMenu });
-    await act(async () => {
-      rejectFirst("SIDEBAR_NOT_SAVED");
-    });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(screen.getByRole("button", { name: en.collapseMenu })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
-  });
-
   it("an older failed theme write never undoes the newer choice", async () => {
     const user = userEvent.setup();
     boot({ status: "idle", ui: null });
@@ -514,6 +485,98 @@ describe("App pushed dialogs", () => {
       within(group).getByRole("radio", { name: en.themeLight }),
     ).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
+  });
+
+  it("accent defaults to green, system follows DWM, and failed writes roll back", async () => {
+    const user = userEvent.setup();
+    apiMock.systemAccentColor.mockResolvedValue("#681081");
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    await user.click(screen.getByRole("button", { name: en.settings }));
+    const group = await screen.findByRole("radiogroup", { name: en.accentTitle });
+    const green = within(group).getByRole("radio", { name: en.accentGreen });
+    const system = within(group).getByRole("radio", { name: en.accentSystem });
+    // the default accent is the app's primary green
+    expect(green).toHaveAttribute("aria-checked", "true");
+    expect(document.documentElement.dataset.accent).toBe("green");
+    // switching to system marks the root and writes the DWM tokens inline
+    // (hover/pressed included so the label contrast never drops)
+    const purple = accentTokens("#681081")!;
+    apiMock.setAccent.mockResolvedValueOnce("system");
+    await user.click(system);
+    await waitFor(() => {
+      expect(apiMock.setAccent).toHaveBeenCalledWith("system");
+      expect(system).toHaveAttribute("aria-checked", "true");
+      expect(document.documentElement.dataset.accent).toBe("system");
+      expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#681081");
+      expect(document.documentElement.style.getPropertyValue("--on-accent")).toBe("#ffffff");
+      expect(document.documentElement.style.getPropertyValue("--accent-hover")).toBe(purple.hover);
+      expect(document.documentElement.style.getPropertyValue("--accent-pressed")).toBe(
+        purple.pressed,
+      );
+    });
+    // a failed write to green rolls the visible choice back to system
+    apiMock.setAccent.mockRejectedValueOnce("ACCENT_NOT_SAVED");
+    await user.click(green);
+    await waitFor(() => {
+      expect(system).toHaveAttribute("aria-checked", "true");
+      expect(document.documentElement.dataset.accent).toBe("system");
+    });
+    // the success path back to green clears the system marker and inline tokens
+    apiMock.setAccent.mockResolvedValueOnce("green");
+    await user.click(green);
+    await waitFor(() => {
+      expect(green).toHaveAttribute("aria-checked", "true");
+      expect(document.documentElement.dataset.accent).toBe("green");
+      expect(document.documentElement.style.getPropertyValue("--accent")).toBe("");
+      expect(document.documentElement.style.getPropertyValue("--on-accent")).toBe("");
+      expect(document.documentElement.style.getPropertyValue("--accent-hover")).toBe("");
+      expect(document.documentElement.style.getPropertyValue("--accent-pressed")).toBe("");
+    });
+    apiMock.systemAccentColor.mockResolvedValue(null);
+  });
+
+  it("focus re-reads the system accent and refreshes the window backdrop", async () => {
+    const user = userEvent.setup();
+    apiMock.systemAccentColor.mockResolvedValue("#681081");
+    apiMock.setWindowBackdrop.mockResolvedValue(true);
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    await waitFor(() => {
+      expect(document.documentElement.dataset.backdrop).toBe("on");
+    });
+    await user.click(screen.getByRole("button", { name: en.settings }));
+    const group = await screen.findByRole("radiogroup", { name: en.accentTitle });
+    apiMock.setAccent.mockResolvedValueOnce("system");
+    await user.click(within(group).getByRole("radio", { name: en.accentSystem }));
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#681081");
+    });
+    // Windows changes the accent while the app sits in the background:
+    // regaining focus re-reads DWM and re-plans the backdrop material
+    apiMock.systemAccentColor.mockResolvedValue("#0078d4");
+    apiMock.setWindowBackdrop.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => {
+      expect(document.documentElement.style.getPropertyValue("--accent")).toBe("#0078d4");
+      expect(document.documentElement.style.getPropertyValue("--on-accent")).toBe("#ffffff");
+      expect(document.documentElement.style.getPropertyValue("--accent-hover")).toBe(
+        accentTokens("#0078d4")!.hover,
+      );
+      expect(document.documentElement.style.getPropertyValue("--accent-pressed")).toBe(
+        accentTokens("#0078d4")!.pressed,
+      );
+      expect(apiMock.setWindowBackdrop).toHaveBeenCalledWith("dark");
+    });
+    apiMock.systemAccentColor.mockResolvedValue(null);
+    apiMock.setWindowBackdrop.mockResolvedValue(false);
+    document.documentElement.style.removeProperty("--accent");
+    document.documentElement.style.removeProperty("--on-accent");
+    document.documentElement.style.removeProperty("--accent-hover");
+    document.documentElement.style.removeProperty("--accent-pressed");
+    delete document.documentElement.dataset.backdrop;
   });
 
   it("an older failed duration write never undoes the newer choice", async () => {

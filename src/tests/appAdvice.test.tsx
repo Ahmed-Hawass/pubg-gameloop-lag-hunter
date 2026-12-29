@@ -31,8 +31,10 @@ const apiMock = vi.hoisted(() => ({
   systemChecks: vi.fn(),
   sessionEntries: vi.fn(),
   setAutoStop: vi.fn(),
-  setSidebarCollapsed: vi.fn(),
+  systemAccentColor: vi.fn(),
+  setWindowBackdrop: vi.fn(),
   setTheme: vi.fn(),
+  setAccent: vi.fn(),
   setLanguage: vi.fn(),
   finishOnboarding: vi.fn(),
   finishGameAdvice: vi.fn(),
@@ -88,6 +90,8 @@ vi.mock("../i18n", () => ({
 // 24-hour default file-wide (mounted views read the OS convention;
 // 12-hour cases live in the view-level suites, never in App tests)
 apiMock.clockHour12.mockResolvedValue(false);
+apiMock.systemAccentColor.mockResolvedValue(null);
+apiMock.setWindowBackdrop.mockResolvedValue(false);
 // intro cards read the dismissal list on mount (always-mounted views)
 apiMock.getSettings.mockResolvedValue(settings());
 

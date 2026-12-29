@@ -1,140 +1,201 @@
-/* design tokens - monochrome + signal green */
+/* design tokens - Windows 11 Fluent neutral surfaces + accent.
+   One palette for both themes: surfaces, control fills, text and state
+   tones follow the WinUI neutral ramps. The accent defaults to the app's
+   primary green; the system choice reads the Windows accent (DWM) and
+   falls back to the Windows blue until that read lands. */
 :root {
   color-scheme: dark;
-  /* surfaces - ONE plane: the shell is a single surface split by borders.
-     Soft dark, deliberately NOT pure black: lifted surfaces keep depth
-     without the harsh AMOLED contrast. */
-  --bg: #141613;
-  --elev-1: #1c1f1c;
-  --elev-3: #2c312c;
+  /* accent - app primary green by default; the system choice swaps in the
+     live Windows accent (fallback Windows blue under [data-accent="system"]) */
+  --accent: var(--brand-green);
+  /* hover/pressed mix the accent toward the side opposite the ink, so the
+     white or black label keeps its contrast in every state */
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #ffffff);
+  --accent-pressed: color-mix(in srgb, var(--accent) 78%, #ffffff);
+  --on-accent: var(--brand-green-ink);
+  --danger-dim: color-mix(in srgb, var(--fill-danger) 14%, transparent);
+  /* surfaces - dark neutral, not pure black (Fluent SolidBackgroundFillColorBase) */
+  --bg: #202020;
+  /* shell surface: solid --bg when no OS material is live; transparent when
+     Mica/Acrylic is active so the OS material shows at full strength */
+  --shell-surface: var(--bg);
+  --elev-1: #2b2b2b;
+  --elev-3: rgba(255, 255, 255, 0.08);
+  /* soft-filled controls (buttons, row actions): one fill step above the
+     surface at rest, a clearly brighter step on hover, no border in any
+     state */
+  --control-fill: rgba(255, 255, 255, 0.1);
+  --control-fill-hover: rgba(255, 255, 255, 0.17);
   /* border */
-  --border: #383d38;
-  --border-2: #484e48;
-  /* signal - monochrome + signal green: the brand fills buttons, pills,
-     and on-switches (dark text on it); dims tint tracks, tiles, rings */
-  --primary: #53fc18;
-  --primary-dim: rgba(83, 252, 24, 0.1);
-  --on-primary: #06210a;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-2: rgba(255, 255, 255, 0.14);
+  /* brand accent - buttons, pills, selection, active controls. The brand
+     green stays for the logo and success states only, unless the user picks
+     the primary green as the accent in Settings. */
+  --primary: var(--accent);
+  --primary-dim: color-mix(in srgb, var(--accent) 16%, transparent);
+  --on-primary: var(--on-accent);
+  --primary-hover: var(--accent-hover);
+  --brand-green: #6ccb5f;
+  --brand-green-ink: #000000;
   --warn: #f5c518;
   --warn-dim: rgba(245, 197, 24, 0.12);
-  --danger: #ff5a52;
-  /* focus reds live literally with the shared focus utilities in
-     components.css (explicit #ff5a52 / #d92d20 per review: values
-     track --danger, but the utility is the single place that names
-     them, never a second token to drift) */
-  /* state quads - pale solid bg + dark ink (identical in both themes, so
-     the pair reads on either): cards, banners, and badges only. Rule:
-     state text rides its bg-* with its text-* ink; text on plain
-     surfaces keeps the vivid signal colors below. */
-  --bg-success: #b9e3b4;
-  --text-success: #0d3f14;
-  --fill-success: #53fc18;
-  --border-success: rgba(83, 252, 24, 0.3);
-  --bg-warning: #f5d6a0;
-  --text-warning: #4d3d0c;
+  --danger: #ff6b64;
+  /* filled-danger ink: black holds contrast on the bright dark-theme red */
+  --on-danger: #000000;
+  /* focus ring reds live literally with the shared focus utilities in
+     components.css (explicit #ff5a52 / #d92d20: values track --danger, but
+     the utility is the single place that names them, never a second token
+     to drift) */
+  /* state quads - soft tinted dark surfaces + light ink. Rule: state text
+     rides its bg-* with its text-* ink; text on plain surfaces keeps the
+     vivid signal colors below. */
+  --bg-success: #1f3a24;
+  --text-success: #b5e8b0;
+  --fill-success: #6ccb5f;
+  --bg-warning: #3d3216;
+  --text-warning: #f7d98c;
   --fill-warning: #f5c518;
-  --border-warning: rgba(245, 197, 24, 0.3);
-  --bg-danger: #f0b3a6;
-  --text-danger: #5c1a10;
+  --bg-danger: #3f1f1f;
+  --text-danger: #ffb4ac;
   --fill-danger: #ff5a52;
-  --border-danger: rgba(255, 90, 82, 0.3);
   /* info quad for one-shot guidance (intro cards): blue family, outside
-     the success/warn/danger state language by construction. The dark
-     theme runs saturated (a pale fill would sink into the dark
-     surfaces); the light theme stays soft. */
-  --bg-info: #1b5a8c;
-  --text-info: #dceefb;
+     the success/warn/danger state language by construction. */
+  --bg-info: #1b2f42;
+  --text-info: #cde6fa;
   --fill-info: #7fb8e6;
-  --border-info: rgba(127, 184, 230, 0.35);
   /* fix-box ink: the white answer box is white in both themes, so its
      ink stays dark cocoa in both (never a theme text token) */
   --ink-fix: #4d3d0c;
-  /* hover - LIGHT, not green: the accent belongs to states, not to passing hovers */
-  --hover-bg: #343a34;
-  --hover-text: #edefec;
-  --hover-border: #4a504a;
-  /* ring around the sidebar update dot - the base background (was --bg-1,
-     an undefined token: the dot's ring silently vanished) */
-  --bg-1: #141613;
+  /* cleanup place identity hues (row dots + breakdown bars): categorical,
+     never severity; fixed hues readable on both themes, unknown ids muted */
+  --cat-user-temp: #58b368;
+  --cat-system-temp: #45b8ac;
+  --cat-muted: #8a8f98;
+  --cat-delivery: #4fa8d8;
+  --cat-thumb: #d8a64f;
+  --cat-reports: #e07a5f;
+  --cat-dumps: #9b7ebd;
+  --cat-download: #d48bc0;
+  --cat-logs: #a3c14a;
+  /* spot illustration palette - derived from the live accent so the inline
+     card art follows the chosen accent; stage/body mix the accent with the
+     surface (deep in dark, tint in light), primary is the accent itself, and
+     the yellow highlight stays the single accent the artwork reserves */
+  --spot-primary: var(--accent);
+  --spot-stage: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  --spot-body: color-mix(in srgb, var(--accent) 56%, var(--bg));
+  --spot-accent: #f5c518;
+  /* hover - subtle neutral fill, never the accent */
+  --hover-bg: rgba(255, 255, 255, 0.083);
+  --hover-text: #ffffff;
+  --hover-border: rgba(255, 255, 255, 0.16);
   /* inset panel background (update modal notes + progress track) */
-  --bg-2: #101210;
+  --bg-2: #1b1b1b;
   /* text */
-  --text-1: #edefec;
-  --text-2: #8c948d;
-  --text-3: #5a605a;
-  /* type - Google Sans covers latin; "Google Sans Arabic" (Cairo) covers the
-     Arabic codepoints via unicode-range - one stack, both scripts, inlined.
-     Numerals ride this stack too (tabular figures where the face has
-     them); no second family anywhere. */
-  --font-ui: "Google Sans", "Google Sans Arabic", "Segoe UI", system-ui, sans-serif;
-  /* hover lifts for filled actions - direction differs per theme (lighten on
-     dark, deepen on light), so they are tokens, not literals */
-  --primary-hover: #6aff3a;
-  --danger-hover: #ff6f68;
-  /* radar sweep alpha stops - an alpha of the dark neon green is invisible
-     on the light paper background, so the stops are tokens per theme and the
-     conic gradient never hardcodes the signal colour */
-  --sweep-far: rgba(83, 252, 24, 0.05);
-  --sweep-mid: rgba(83, 252, 24, 0.3);
-  --sweep-near: rgba(83, 252, 24, 0.42);
-  /* shape & motion */
-  --radius: 6px;
-  --radius-sm: 5px;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --text-1: #ffffff;
+  --text-2: #c5c5c5;
+  --text-3: #8a8a8a;
+  /* type - Segoe UI Variable covers latin; Cairo (subset) covers the
+     Arabic codepoints via unicode-range - one stack, both scripts, inlined. */
+  --font-ui: "Cairo", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  /* hover lifts for filled actions */
+  --danger-hover: #ff817a;
+  /* radar sweep alpha stops - derived from the live accent */
+  --sweep-far: color-mix(in srgb, var(--accent) 9%, transparent);
+  --sweep-mid: color-mix(in srgb, var(--accent) 30%, transparent);
+  --sweep-near: color-mix(in srgb, var(--accent) 46%, transparent);
+  /* floating surfaces (dialogs, tooltips): WinUI in-app acrylic tint
+     (#2c2c2c, high luminosity opacity) plus soft shadows */
+  --acrylic-fill: rgba(44, 44, 44, 0.9);
+  /* modal scrim: dim behind the single dialog surface */
+  --scrim: rgba(0, 0, 0, 0.42);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-flyout: 0 8px 16px rgba(0, 0, 0, 0.4);
+  --shadow-dialog: 0 32px 64px rgba(0, 0, 0, 0.42), 0 2px 21px rgba(0, 0, 0, 0.34);
+  /* shape & motion - Fluent corner scale and decelerate curve */
+  --radius: 8px;
+  --radius-sm: 4px;
+  --ease: cubic-bezier(0.1, 0.9, 0.2, 1);
 }
 
-/* ---- light theme: the same green-tinted identity on paper ----
-   Surfaces go white-on-paper (borders carry the separation instead of
-   elevation glow); signal colors deepen so text/icons keep contrast on
-   light backgrounds (neon-on-white would wash out). Applied via
-   document.documentElement.dataset.theme from the App shell. */
+/* Mica / Acrylic backdrop active: the shell stays transparent so the OS
+   material paints through unchanged, exactly like Windows 11 apps (no
+   extra tint overlay diluting it). */
+html[data-backdrop="on"] {
+  --shell-surface: transparent;
+}
+
+/* ---- light theme: the same Fluent neutral identity on light surfaces ---- */
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #eef1ec;
+  --bg: #f3f3f3;
   --elev-1: #ffffff;
-  --elev-3: #e9ede8;
-  --border: #d9ded7;
-  --border-2: #c4cbc2;
-  --primary: #1b8737;
-  --primary-dim: rgba(27, 135, 55, 0.12);
-  --on-primary: #ffffff;
+  --elev-3: rgba(0, 0, 0, 0.045);
+  --border: rgba(0, 0, 0, 0.08);
+  --border-2: rgba(0, 0, 0, 0.14);
   --warn: #8a5f00;
-  --warn-dim: rgba(138, 95, 0, 0.14);
-  --danger: #d92d20;
-  /* state quads - light pairs: pale solid bg + dark ink (the finding
-     card as rendered). Fills stay vivid for dots and bars. */
-  --bg-success: #b9e3b4;
-  --text-success: #0d3f14;
-  --fill-success: #1b8737;
-  --border-success: rgba(27, 135, 55, 0.3);
-  --bg-warning: #f5d6a0;
-  --text-warning: #4d3d0c;
-  --fill-warning: #8a5f00;
-  --border-warning: rgba(138, 95, 0, 0.3);
-  --bg-danger: #f0b3a6;
-  --text-danger: #5c1a10;
-  --fill-danger: #d92d20;
-  --border-danger: rgba(217, 45, 32, 0.3);
-  --bg-info: #b9d5ea;
+  --warn-dim: rgba(138, 95, 0, 0.12);
+  --danger: #c42b1c;
+  --on-danger: #ffffff;
+  /* state quads - soft tinted light surfaces + dark ink */
+  --bg-success: #dff6dd;
+  --text-success: #0f5a1a;
+  --fill-success: #107c10;
+  --bg-warning: #fff4ce;
+  --text-warning: #6b4e00;
+  --fill-warning: #9d5d00;
+  --bg-danger: #fde7e9;
+  --text-danger: #a4262c;
+  --fill-danger: #c42b1c;
+  --bg-info: #e8f1fb;
   --text-info: #0e3a56;
   --fill-info: #1f6faf;
-  --border-info: rgba(31, 111, 175, 0.3);
-  /* fix-box ink: the white answer box is white in both themes, so its
-     ink stays dark cocoa in both (never a theme text token) */
+  --brand-green: #107c10;
+  --brand-green-ink: #ffffff;
+  /* cleanup category hues: darker steps of the same identity hues so the
+     10px dots, share bars, and breakdown keep 3:1+ on light surfaces */
+  --cat-user-temp: #2e7d3a;
+  --cat-system-temp: #1b7f79;
+  --cat-muted: #5f6670;
+  --cat-delivery: #1b6ca3;
+  --cat-thumb: #9a6400;
+  --cat-reports: #b84a32;
+  --cat-dumps: #7756a8;
+  --cat-download: #a8458e;
+  --cat-logs: #5c7a12;
   --ink-fix: #4d3d0c;
-  --hover-bg: #e4e9e2;
-  --hover-text: #141815;
-  --hover-border: #b9c2b7;
-  /* light-theme values for the same two surfaces (dot ring + inset panels) */
-  --bg-1: #eef1ec;
-  --bg-2: #e2e7e1;
-  --text-1: #141815;
-  --text-2: #4d554e;
-  --text-3: #7a817b;
-  --primary-hover: #146c2a;
-  --danger-hover: #e5484d;
-  /* the deeper green needs heavier alphas to read against #eef1ec */
-  --sweep-far: rgba(27, 135, 55, 0.06);
-  --sweep-mid: rgba(27, 135, 55, 0.3);
-  --sweep-near: rgba(27, 135, 55, 0.46);
+  --hover-bg: rgba(0, 0, 0, 0.045);
+  --hover-text: #000000;
+  --hover-border: rgba(0, 0, 0, 0.12);
+  --bg-2: #eaeaea;
+  --text-1: #000000;
+  --text-2: #595959;
+  --text-3: #6e6e6e;
+  --danger-hover: #c93023;
+  /* light green carries white ink, so its hover/pressed step darker */
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #000000);
+  --accent-pressed: color-mix(in srgb, var(--accent) 78%, #000000);
+  --sweep-far: color-mix(in srgb, var(--accent) 7%, transparent);
+  --sweep-mid: color-mix(in srgb, var(--accent) 26%, transparent);
+  --sweep-near: color-mix(in srgb, var(--accent) 40%, transparent);
+  /* light spot body reads a touch fuller on the pale stage */
+  --spot-body: color-mix(in srgb, var(--accent) 62%, var(--bg));
+  --acrylic-fill: rgba(252, 252, 252, 0.85);
+  --scrim: rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-flyout: 0 8px 16px rgba(0, 0, 0, 0.14);
+  --shadow-dialog: 0 32px 64px rgba(0, 0, 0, 0.18), 0 2px 21px rgba(0, 0, 0, 0.14);
+  --control-fill: rgba(0, 0, 0, 0.055);
+  --control-fill-hover: rgba(0, 0, 0, 0.1);
+}
+
+/* system accent (Settings > Accent color): the App writes the DWM colour
+   inline when readable; this fallback keeps the Windows blue until it lands */
+:root[data-accent="system"] {
+  --accent: #0078d4;
+  --on-accent: #ffffff;
+  /* the Windows fallback blue carries white ink too */
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #000000);
+  --accent-pressed: color-mix(in srgb, var(--accent) 78%, #000000);
 }

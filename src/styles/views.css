@@ -22,10 +22,10 @@
   gap: 6px;
   width: 100%;
   padding: 8px;
-  background: var(--elev-1);
+  background: var(--control-fill);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  color: var(--text-2);
+  color: var(--text-1);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -34,7 +34,7 @@
 }
 .feed-toggle:hover {
   color: var(--hover-text);
-  background: var(--hover-bg);
+  background: var(--control-fill-hover);
 }
 .feed-toggle svg {
   transition: transform 0.15s var(--ease);
@@ -43,13 +43,14 @@
   transform: rotate(180deg);
 }
 
-/* quiet in-game note: the window is minimized, GPU monitoring is paused */
+/* quiet in-game note: the window is minimized, GPU monitoring is paused.
+   Soft filled tint, no border (filled surfaces stay borderless). */
 .bg-note {
   flex: none;
   font-size: 12px;
   color: var(--text-warning);
   background: var(--bg-warning);
-  border: 0.5px solid transparent;
+  border: none;
   border-radius: var(--radius-sm);
   padding: 8px 12px;
   animation: summary-in 0.3s var(--ease);
@@ -81,7 +82,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 40px 34px;
+  padding: 40px 32px;
   width: 100%;
   max-width: 560px;
 }
@@ -175,7 +176,7 @@
 .monitor .btn-hero {
   padding: 14px 32px;
   font-size: 15px;
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 .monitor .btn-hero svg {
   flex: none;
@@ -210,9 +211,10 @@
   line-height: 1.6;
   padding: 5px 0;
 }
-/* the single remaining tip is an action (close your apps), so its disc is
-   the filled success tone carrying the button ink - the same filled-disc
-   language as the step markers above */
+/* the single remaining tip is an action (close your apps), so its disc
+   rides the live accent with the matching accent ink - the same filled-disc
+   language as the step markers above, so it follows the chosen accent
+   instead of pinning a fixed green */
 .tip-disc {
   flex: none;
   width: 18px;
@@ -221,7 +223,7 @@
   margin-top: 1px;
   display: grid;
   place-items: center;
-  background: var(--fill-success);
+  background: var(--primary);
   color: var(--on-primary);
 }
 /* optical correction: the Check glyph carries its visual weight left of
@@ -250,7 +252,7 @@ html[dir="rtl"] .tip-disc svg {
   flex: 1;
   min-height: 0;
   gap: 22px;
-  padding: 30px 34px;
+  padding: 32px;
 }
 /* the radar: dashed rings plus one conic sweep arm. Everything animated is
    transform or opacity, so the compositor handles it without layout or
@@ -352,8 +354,8 @@ html[dir="rtl"] .tip-disc svg {
   font-size: 12.5px;
   font-weight: 700;
   background: var(--warn-dim);
-  border: 1px solid var(--border-warning);
-  color: var(--fill-warning);
+  border: none;
+  color: var(--text-warning);
   padding: 6px 15px;
   border-radius: 999px;
 }
@@ -404,7 +406,7 @@ html[dir="rtl"] .tip-disc svg {
   text-align: center;
   flex: 1;
   min-height: 0;
-  padding: 30px 32px;
+  padding: 32px;
   animation: summary-in 0.3s var(--ease);
 }
 /* the state fills the whole surface, never just an icon edge: the quads are
@@ -417,12 +419,20 @@ html[dir="rtl"] .tip-disc svg {
   align-items: center;
   gap: 20px;
   text-align: start;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  padding: 24px 26px 22px;
+  padding: 24px;
 }
-.verdict-danger { background: var(--bg-danger); color: var(--text-danger); }
-.verdict-success { background: var(--bg-success); color: var(--text-success); }
+.verdict-danger {
+  background: var(--bg-danger);
+  border-color: transparent;
+  color: var(--text-danger);
+}
+.verdict-success {
+  background: var(--bg-success);
+  border-color: transparent;
+  color: var(--text-success);
+}
 .verdict-ico {
   flex: none;
   display: grid;
@@ -459,14 +469,14 @@ html[dir="rtl"] .tip-disc svg {
 /* the supporting strip stays plain: only the verdict carries state */
 .result-strip {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
   width: 100%;
   max-width: 520px;
 }
 .result-cell {
   text-align: start;
-  padding: 12px 14px;
+  padding: 12px 16px;
 }
 .result-k {
   font-size: 10px;

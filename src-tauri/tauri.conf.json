@@ -23,6 +23,7 @@
         "fullscreen": false,
         "center": true,
         "decorations": false,
+        "transparent": true,
         "visible": false
       }
     ],
