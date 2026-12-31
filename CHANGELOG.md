@@ -4,10 +4,10 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-31
 
 ### Changed
-- The app now uses a Windows 11 Fluent design: one seamless surface, rounded controls, neutral light and dark palettes, and one accent color for primary actions, selection, and active controls. The app's primary green is the default accent, and the Accent color setting can switch to the Windows system accent. The built-in Arabic font stays embedded and loads offline.
+- The app now uses a Windows 11 Fluent design: one seamless surface, rounded controls, neutral light and dark palettes, and one accent color for primary actions, selection, and active controls. The app's primary green is the default accent, and the Accent color setting can switch to the Windows system accent. The built-in Arabic font stays embedded and loads offline. Muted text is tuned to stay readable on every surface in both themes.
 - The sidebar stays open: the collapse control is gone and every tab keeps its label.
 - The sidebar update dot now blends into the window material instead of showing a dark ring.
 - The window backdrop now uses Windows 11 Mica, or Acrylic on Windows 10, across the whole surface including the title bar, with no extra tint covering the material. It falls back to a solid surface when transparency is off or High Contrast is enabled, and the window buttons use the standard Windows 11 caption glyphs.

@@ -1,15 +1,15 @@
 {
-  "version": "2.0.4",
+  "version": "2.1.0",
   "en": [
-    "GameLoop in a custom folder is now recognized, never reported as missing.",
-    "Stopping a scan stops right away instead of waiting while the report saves.",
-    "The System page shows device details right away while storage is still checked.",
-    "Startup and system checks no longer freeze when a Windows tool stops responding."
+    "A fresh Windows 11 look with light and dark themes and one accent color across the app.",
+    "The window uses Mica or Acrylic, and the accent can follow your system accent.",
+    "Disk cleanup now walks through scan, review, clean, and done as separate stages.",
+    "Danger and warning text and buttons stay readable in both themes."
   ],
   "ar": [
-    "يتعرّف التطبيق الآن على GameLoop المثبّت في مجلد مخصّص بدل الإبلاغ عن أنه غير مثبّت.",
-    "إيقاف الفحص يستجيب فورًا بدل الانتظار خلف حفظ التقرير.",
-    "تعرض صفحة النظام بيانات الجهاز فورًا بينما يستمر فحص التخزين.",
-    "بدء التطبيق وفحوص النظام لم يعد يتجمّد عندما تتوقف أداة من أدوات ويندوز عن الاستجابة."
+    "مظهر جديد على طراز Windows 11 بسمتين فاتحة وداكنة ولون تمييز واحد في التطبيق.",
+    "تكتسي النافذة بخامة Windows 11 الشفافة، ويمكن للون التمييز أن يتبع لون تمييز النظام.",
+    "تنظيف القرص يسير الآن بمراحل منفصلة: الفحص، ثم المراجعة، ثم التنظيف، ثم الانتهاء.",
+    "نصوص التحذيرات والأزرار الحمراء والصفراء تبقى مقروءة في السمتين."
   ]
 }
