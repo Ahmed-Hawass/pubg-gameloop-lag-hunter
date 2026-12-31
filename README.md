@@ -15,11 +15,11 @@
 The Monitor page is the scan, in three states: idle (the session plan
 with its duration picker and Start), running (the radar with live CPU,
 RAM, GPU, and disk every second, plus the session timeline and activity
-feed), and result (one verdict with its supporting numbers). Dark and
-light themes included.
+feed), and result (one verdict with its supporting numbers). Shown
+running, in the dark theme.
 
 <p align="center">
-  <img src="docs/screenshots/monitor-light.png" width="560" alt="Monitor screen during a live scan.">
+  <img src="docs/screenshots/monitor-dark.png" width="560" alt="Monitor screen during a live scan, dark theme.">
 </p>
 
 ---
