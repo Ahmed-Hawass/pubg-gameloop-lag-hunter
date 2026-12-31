@@ -5,9 +5,11 @@
 # Continuous Integration
 
 GitHub Actions is currently disabled repo-wide (billing lock), so nothing
-runs automatically today. Until it is re-enabled, this is the verification
-chain to run locally before every push, and it is what runs on every push
-and pull request once Actions is back:
+runs automatically today. Until it is re-enabled, run `npm run verify`
+locally before every push. It runs the checks below in order (lint, tests,
+build, release check, engine tests, clippy, fmt, npm audit, and cargo audit
+when installed), and it is what runs on every push and pull request once
+Actions is back:
 
 | Check | What it protects |
 | --- | --- |
@@ -17,7 +19,7 @@ and pull request once Actions is back:
 | `cargo test` | All engine tests (unit + live integration), detector fingerprints, settings migration, path traversal, honest reporting, plus the **live** typeperf/PowerShell pipeline tests, session race guards, update path hardening |
 | `cargo clippy` | Zero warnings policy, the codebase ships clean |
 | `cargo audit` | RustSec advisories for the engine's dependency tree |
-| version-sync | `package.json`, `tauri.conf.json` (version + `mainBinaryName`), `Cargo.toml`, and `CHANGELOG.md` must all agree: a drifted bump publishes an updater that can never find its own asset |
+| `npm run release-check` | `package.json`, `tauri.conf.json` (version + `mainBinaryName`), `Cargo.toml`, `CHANGELOG.md`, and `notes.json` must all agree: a drifted bump publishes an updater that can never find its own asset |
 
 The live tests (`typeperf_live`, `iso_now_is_local_time`) run against the
 runner's real Windows performance counters, the same surfaces users hit.

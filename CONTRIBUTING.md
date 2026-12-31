@@ -49,6 +49,8 @@ Anything that samples, caches, or stores must have a cap.
 
 ```bash
 npx tauri dev                                            # dev mode
+npm run verify                                           # every push gate, see below
+npm run release-check                                    # version sources and notes.json
 cargo test --manifest-path src-tauri/Cargo.toml --all-targets  # engine tests, must stay green
 npm test                                                 # frontend tests with coverage floor
 npm run lint                                           # eslint with zero warnings tolerated
@@ -57,6 +59,12 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 ```
 
+`npm run verify` runs the full local gate in order: eslint, vitest with the
+coverage floor, the frontend build, `release-check`, Rust tests, clippy,
+rustfmt, npm audit, and cargo audit when `cargo-audit` is installed. See
+`docs/CONVENTIONS.md` for durable coding rules and `docs/RELEASE.md` for the
+release process.
+
 ---
 
 ## Before You Open a PR
@@ -64,13 +72,13 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --check
 Make sure (CI is disabled repo-wide for now, so this list runs locally
 instead of on a push):
 
-* eslint, vitest with coverage floor, the frontend
-  build (which type-checks the locale bond: `ar.ts` must match `en.ts`
-  key-for-key), engine tests with all targets, clippy with `-D warnings`,
-  fmt check, both audits, and the version sync (compare the `version` in
-  package.json, `tauri.conf.json` including `mainBinaryName`, and
-  `Cargo.toml`, and the latest released `## [x.y.z]` heading in
-  CHANGELOG.md; all must agree, CI is disabled so there is no job to run)
+* `npm run verify` passes. It covers eslint, vitest with the coverage floor,
+  the frontend build (which type-checks the locale bond: `ar.ts` must match
+  `en.ts` key-for-key), `release-check` (the version sources in
+  package.json, `tauri.conf.json` including `mainBinaryName`, `Cargo.toml`,
+  the latest released `## [x.y.z]` heading in CHANGELOG.md, and
+  `notes.json`), engine tests with all targets, clippy with `-D warnings`,
+  fmt check, npm audit, and cargo audit when installed
 * New user-facing strings exist in **both** locales (the build enforces this,
   but the copy itself is on you)
 * Slow IPC commands are `async` and park blocking work on
