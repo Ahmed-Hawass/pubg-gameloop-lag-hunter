@@ -5,7 +5,6 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Version](https://img.shields.io/github/package-json/v/Ahmed-Hawass/pubg-gameloop-lag-hunter)
-![CI](https://github.com/Ahmed-Hawass/pubg-gameloop-lag-hunter/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/Ahmed-Hawass/pubg-gameloop-lag-hunter)
 ![Rust](https://img.shields.io/badge/engine-Rust-orange?logo=rust)
 
@@ -57,7 +56,7 @@ CPU, RAM, GPU, and disk are sampled every second while you play.
 
 Stop the scan, or let auto-stop finish it, and review the findings, key moments, and measurements.
 
-The **Reports** tab keeps every finished session with its full report. **System** shows your rig as the tool sees it, **Processes** shows what's eating the machine right now, **Checks** shows your machine's most important settings (most fixes jump straight to their switch in **Tools**, the rest open the right Windows page), **Tools** holds every performance switch grouped by area (gaming, storage, virtual memory), and **Startup apps** lists every program that launches at sign-in with one state button per program.
+The **Reports** tab keeps every finished session with its full report. **System** shows your rig as the tool sees it, **Processes** shows what's eating the machine right now, **Checks** shows your machine's most important settings (most fixes jump straight to their switch in **Tools**, the rest open the right Windows page), **Tools** holds every performance switch grouped by area (gaming, storage, virtual memory), including a disk cleanup that walks through scan, review, clean, and done as separate stages, and **Startup apps** lists every program that launches at sign-in with one state button per program. Closing the window hides it to the notification area (tray) instead of quitting, and the tray menu can start a quick scan or stop a running one.
 
 > **Honest by design:** monitoring and diagnosis never change anything. A setting changes only when you flip its switch yourself, and every change is verified by re-reading Windows.
 
@@ -82,7 +81,7 @@ The **Reports** tab keeps every finished session with its full report. **System*
 
 On AMD/Intel, GPU counter availability is limited. The tool reports this honestly and continues measuring everything else.
 
-The interface speaks **English and Arabic**, with a **dark and light theme** (Settings tab).
+The interface speaks **English and Arabic**, with a **dark and light theme** (Settings tab). The window uses the Windows 11 material (Mica, or Acrylic on Windows 10, solid when transparency is off), and the accent color is the app green by default, or your Windows system accent when you pick it in Settings.
 
 ---
 
@@ -93,7 +92,7 @@ Download `pubg-gameloop-lag-hunter-<version>.exe` from the [Releases](https://gi
 For example:
 
 ```text
-pubg-gameloop-lag-hunter-2.0.4.exe
+pubg-gameloop-lag-hunter-<version>.exe
 ```
 
 **No installer. No setup.**
@@ -181,7 +180,7 @@ The exe is already versioned, attach it to the release as-is.
 
 ## Contributing
 
-Issues and pull requests are welcome.
+[Issues](https://github.com/Ahmed-Hawass/pubg-gameloop-lag-hunter/issues) and pull requests are welcome.
 
 For engineering ground rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
