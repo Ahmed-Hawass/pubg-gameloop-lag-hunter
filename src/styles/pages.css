@@ -100,6 +100,7 @@
   gap: 3px;
   padding: 14px 16px;
   min-width: 0;
+  animation: rise-in 0.35s var(--ease) both;
 }
 /* spec heading wears the same 32px tile as the health and Tools rows,
    kept neutral: this page reports an inventory, never a verdict, so the
@@ -240,6 +241,7 @@
   gap: 12px;
   padding: 10px 16px;
   border-block-end: 1px solid var(--border);
+  animation: rise-in 0.3s var(--ease) both;
 }
 .proc-row:last-child {
   border-block-end: none;
@@ -392,6 +394,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 14px 16px;
+  animation: rise-in 0.35s var(--ease) both;
 }
 .check-top {
   display: flex;
@@ -1551,6 +1554,7 @@
   display: flex;
   gap: 4px;
   width: 100%;
+  animation: rise-in 0.3s var(--ease) both;
 }
 
 .lang-seg {
@@ -1588,18 +1592,12 @@
   font-weight: 600;
 }
 
-/* ---- per-tab entrance motion (staggered, quiet) ---- */
-.spec-card {
-  animation: rise-in 0.35s var(--ease) both;
-}
+/* ---- per-tab entrance stagger (quiet) ---- */
 .spec-card:nth-child(1) { animation-delay: 0.02s; }
 .spec-card:nth-child(2) { animation-delay: 0.07s; }
 .spec-card:nth-child(3) { animation-delay: 0.12s; }
 .spec-card:nth-child(4) { animation-delay: 0.17s; }
 
-.proc-row {
-  animation: rise-in 0.3s var(--ease) both;
-}
 .proc-row:nth-child(1) { animation-delay: 0.02s; }
 .proc-row:nth-child(2) { animation-delay: 0.06s; }
 .proc-row:nth-child(3) { animation-delay: 0.1s; }
@@ -1607,13 +1605,7 @@
 .proc-row:nth-child(5) { animation-delay: 0.18s; }
 .proc-row:nth-child(6) { animation-delay: 0.22s; }
 
-.check-row {
-  animation: rise-in 0.35s var(--ease) both;
-}
 .check-row:nth-child(1) { animation-delay: 0.03s; }
 .check-row:nth-child(2) { animation-delay: 0.1s; }
 .check-row:nth-child(3) { animation-delay: 0.17s; }
 
-.lang-segment {
-  animation: rise-in 0.3s var(--ease) both;
-}

@@ -1794,7 +1794,8 @@ mod tests {
 
         assert!(names.is_empty());
         let presence = presence_from_evidence(&names, &reg);
-        let installation = super::super::emulator::installation_status(&reg);
+        let installation =
+            super::super::emulator::installation_status_with_stock_paths(&reg, std::iter::empty());
         assert_eq!(
             super::super::session::start_gate_error(presence, installation),
             Some("GAMELOOP_NOT_INSTALLED")

@@ -95,7 +95,7 @@
   /* text */
   --text-1: #ffffff;
   --text-2: #c5c5c5;
-  --text-3: #8a8a8a;
+  --text-3: #949494;
   /* type - Segoe UI Variable covers latin; Cairo (subset) covers the
      Arabic codepoints via unicode-range - one stack, both scripts, inlined. */
   --font-ui: "Cairo", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
@@ -171,7 +171,7 @@ html[data-backdrop="on"] {
   --bg-2: #eaeaea;
   --text-1: #000000;
   --text-2: #595959;
-  --text-3: #6e6e6e;
+  --text-3: #666666;
   --danger-hover: #c93023;
   /* light green carries white ink, so its hover/pressed step darker */
   --accent-hover: color-mix(in srgb, var(--accent) 88%, #000000);
