@@ -88,7 +88,7 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-audit
             ~/.cargo/bin/cargo-audit.exe
-          key: cargo-audit-0.23.0-${{ runner.os }}
+          key: cargo-audit-0.21.0-${{ runner.os }}
 
       - name: Dependency audit (Rust)
         # RustSec advisories for the engine's dependency tree (ureq, sha2,
@@ -98,8 +98,8 @@ jobs:
         # The binary install is cached: a warm key skips the reinstall.
         shell: bash
         run: |
-          if [ "${{ steps.cache-audit.outputs.cache-hit }}" != "true" ]; then cargo install cargo-audit --version 0.23.0 --locked; fi
-          cargo audit --file src-tauri/Cargo.lock
+          if [ "${{ steps.cache-audit.outputs.cache-hit }}" != "true" ]; then cargo install cargo-audit --version 0.21.0 --locked; fi
+          cargo audit --manifest-path src-tauri/Cargo.toml
 
   version-sync:
     name: Version sync (package / tauri / cargo / changelog)

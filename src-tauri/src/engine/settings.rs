@@ -41,8 +41,6 @@ pub struct Settings {
     /// accent). Serde default keeps old files valid ("green").
     #[serde(default = "default_accent")]
     pub accent: String,
-    /// sidebar collapsed (icons-only rail)
-    pub sidebar_collapsed: bool,
     /// first-run welcome screen done - never shown again after the first launch
     pub onboarding_done: bool,
     /// the pre-scan advice ("close background apps") - shown ONCE EVER, the
@@ -130,7 +128,6 @@ impl Default for Settings {
             language: "auto".into(),
             theme: default_theme(),
             accent: default_accent(),
-            sidebar_collapsed: false,
             onboarding_done: false,
             game_advice_done: false,
             background_advice_done: false,
@@ -441,7 +438,6 @@ mod tests {
             language: "ar".into(),
             theme: "dark".into(),
             accent: "green".into(),
-            sidebar_collapsed: true,
             onboarding_done: true,
             game_advice_done: true,
             background_advice_done: true,
@@ -467,7 +463,26 @@ mod tests {
         assert!(back.onboarding_done);
         assert!(back.game_advice_done);
         assert!(back.background_advice_done);
-        assert!(back.sidebar_collapsed);
+    }
+
+    #[test]
+    fn retired_sidebar_collapsed_key_is_ignored() {
+        // 2.0.x files carry sidebar_collapsed, a setting retired with the
+        // always-open sidebar. Old files still load, and the next save
+        // drops the retired key instead of resurrecting the preference.
+        let legacy = serde_json::json!({
+            "version": 3,
+            "auto_stop_minutes": 10,
+            "language": "ar",
+            "theme": "dark",
+            "sidebar_collapsed": true,
+            "onboarding_done": true
+        });
+        let back: Settings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(back.language, "ar");
+        assert_eq!(back.auto_stop_minutes, 10);
+        let text = serde_json::to_string(&back).unwrap();
+        assert!(!text.contains("sidebar_collapsed"));
     }
 
     #[test]
@@ -508,7 +523,6 @@ mod tests {
             language: "ar".into(),
             theme: "light".into(),
             accent: "system".into(),
-            sidebar_collapsed: false,
             onboarding_done: true,
             game_advice_done: true,
             background_advice_done: true,

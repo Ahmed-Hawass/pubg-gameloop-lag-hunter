@@ -1,6 +1,6 @@
 // tests/tip.test.tsx - Tip orphan/stick contract: an empty text never
-// renders a bubble, flipping text to "" clears a previously shown bubble
-// (the sidebar expand orphan), and Escape/resize hide a live bubble.
+// renders a bubble, flipping text to "" clears a previously shown bubble,
+// and Escape/resize hide a live bubble.
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";

@@ -708,7 +708,6 @@ export interface Settings {
   theme: string;
   /** "system" | "green" - system accent or the app's primary green */
   accent: string;
-  sidebar_collapsed: boolean;
   /** first-run welcome screen completed */
   onboarding_done: boolean;
   /** pre-scan advice ("close background apps") shown once ever */

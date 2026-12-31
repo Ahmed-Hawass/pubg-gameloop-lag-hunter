@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { TitleBar } from "./components/TitleBar";
 import { Dialog, dispatchAppDialogOpen, dispatchModalOpen, IntroCard } from "./components/components";
-import { AppSidebar, type SidebarTab } from "./components/AppSidebar";
+import { AppSidebar, type SidebarTab, type SidebarView } from "./components/AppSidebar";
 import { MonitorView } from "./views/MonitorView";
 import { ReportsView } from "./views/ReportsView";
 import { StartupSection } from "./views/StartupSection";
@@ -41,17 +41,6 @@ import { useExitGate } from "./useExitGate";
 import { UpdateModal } from "./components/UpdateModal";
 import { INTRO_CARDS_EVENT } from "./useIntroCard";
 
-type View =
-  | "monitor"
-  | "system"
-  | "processes"
-  | "checks"
-  | "tools"
-  | "startup"
-  | "reports"
-  | "settings"
-  | "about";
-
 export default function App() {
   const { t, lang } = useLang();
   const [status, setStatus] = useState<StatusPayload>({ status: "idle", ui: null });
@@ -77,7 +66,7 @@ export default function App() {
   const [dialogKey, setDialogKey] = useState<string | null>(null);
   const [dialogTitle, setDialogTitle] = useState<string | null>(null);
   const [dialogBody, setDialogBody] = useState<string | null>(null);
-  const [view, setView] = useState<View>("monitor");
+  const [view, setView] = useState<SidebarView>("monitor");
   const [reportOpenId, setReportOpenId] = useState<string | null>(null);
   /** Tools deep-link target row id (the health DVR card jumps to its row):
       one-shot, cleared by ToolsView once the landing finishes - the same
