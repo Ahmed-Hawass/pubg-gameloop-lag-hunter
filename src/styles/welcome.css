@@ -49,9 +49,8 @@
   transition: color 0.15s, background 0.15s;
 }
 .welcome-lang-btn:hover {
-  /* no hover border: the base border is transparent reserve space, same
-     rule as the sidebar collapse (a border appearing on hover reads as
-     a different control family) */
+  /* no hover border: the base border is transparent reserve space
+     (a border appearing on hover reads as a different control family) */
   color: var(--text-2);
   background: var(--hover-bg);
   outline: none;

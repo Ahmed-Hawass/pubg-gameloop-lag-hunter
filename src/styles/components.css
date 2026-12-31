@@ -506,9 +506,8 @@ html[dir="rtl"] .flip-rtl {
   transition: color 0.15s, background 0.15s;
 }
 .card-x:hover {
-  /* no hover border: same transparent-reserve rule as the sidebar
-     collapse (the intro variant below already keeps its border
-     transparent on hover) */
+  /* no hover border: the base border is transparent reserve space
+     (the intro variant below already keeps its border transparent on hover) */
   color: var(--hover-text);
   background: var(--hover-bg);
 }

@@ -35,7 +35,6 @@ export function settings(over: Partial<Settings> = {}): Settings {
     language: "en",
     theme: "dark",
     accent: "green",
-    sidebar_collapsed: false,
     onboarding_done: true,
     game_advice_done: true,
     background_advice_done: true,

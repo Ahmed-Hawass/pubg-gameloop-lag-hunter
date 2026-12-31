@@ -709,14 +709,6 @@ fn set_accent(accent: String) -> Result<String, String> {
     })
 }
 
-#[tauri::command]
-fn set_sidebar_collapsed(collapsed: bool) -> Result<bool, String> {
-    engine::settings::update(|s| {
-        s.sidebar_collapsed = collapsed;
-        s.sidebar_collapsed
-    })
-}
-
 /// Windows system accent as #rrggbb (DWM AccentColor), None when unreadable.
 #[tauri::command]
 fn system_accent_color() -> Option<String> {
@@ -1311,7 +1303,6 @@ pub fn run() {
             set_accent,
             system_accent_color,
             set_window_backdrop,
-            set_sidebar_collapsed,
             finish_onboarding,
             finish_game_advice,
             finish_background_advice,
