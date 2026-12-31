@@ -509,7 +509,7 @@ pub fn installation_status(reg: &RegistrySnapshot) -> InstallationStatus {
     )
 }
 
-fn installation_status_with_stock_paths(
+pub(crate) fn installation_status_with_stock_paths(
     reg: &RegistrySnapshot,
     stock_paths: impl Iterator<Item = PathBuf>,
 ) -> InstallationStatus {
@@ -820,7 +820,10 @@ mod tests {
         let (root, cleanup) = temp_install_dir();
         let mut custom = empty_reg();
         custom.install_dirs.push(root.to_string_lossy().to_string());
-        assert_eq!(installation_status(&custom), InstallationStatus::Unknown);
+        assert_eq!(
+            installation_status_with_stock_paths(&custom, std::iter::empty()),
+            InstallationStatus::Unknown
+        );
         std::fs::remove_dir_all(cleanup).expect("remove test install directory");
     }
 
@@ -851,11 +854,11 @@ mod tests {
             vec![],
         );
         assert_eq!(
-            installation_status(&stale),
+            installation_status_with_stock_paths(&stale, std::iter::empty()),
             InstallationStatus::NotInstalled
         );
         assert_eq!(
-            installation_status(&empty_reg()),
+            installation_status_with_stock_paths(&empty_reg(), std::iter::empty()),
             InstallationStatus::NotInstalled
         );
     }

@@ -315,8 +315,6 @@
   }
 }
 
-/* Start button: hover lift + icon nudge - one scale (1.18) shared
-   with spec/sidebar glyphs */
 /* the button owns its glyph size, same contract as the tile. Button text
    is 13px, so the glyph sits one step above it; the four numbers the
    call sites were picking from (14/15/16/18) made neighbouring buttons
