@@ -175,7 +175,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 0;
-  border-block-end: 1px solid var(--border);
+  border-block-end: none;
 }
 .spec-row:last-child {
   border-block-end: none;
@@ -240,7 +240,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
-  border-block-end: 1px solid var(--border);
+  border-block-end: none;
   animation: rise-in 0.3s var(--ease) both;
 }
 .proc-row:last-child {
