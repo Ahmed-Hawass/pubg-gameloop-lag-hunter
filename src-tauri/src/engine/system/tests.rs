@@ -489,10 +489,19 @@ fn live_resolver_stays_consistent() {
 fn unknown_panel_refused_without_spawning() {
     // the whitelist rejects before any process spawns - safe to assert
     // in CI (no window ever opens). Case-sensitive: no fuzzy match.
-    assert!(open_windows_panel("nope").is_err());
-    assert!(open_windows_panel("").is_err());
-    assert!(open_windows_panel("System").is_err());
-    assert!(open_windows_panel("powercfg.cpl").is_err());
+    assert_eq!(
+        open_windows_panel("nope").unwrap_err().code,
+        "unknown panel"
+    );
+    assert_eq!(open_windows_panel("").unwrap_err().code, "unknown panel");
+    assert_eq!(
+        open_windows_panel("System").unwrap_err().code,
+        "unknown panel"
+    );
+    assert_eq!(
+        open_windows_panel("powercfg.cpl").unwrap_err().code,
+        "unknown panel"
+    );
 }
 
 #[test]

@@ -692,12 +692,12 @@ fn sessions_root() -> String {
 }
 
 #[tauri::command]
-async fn open_windows_panel(panel: String) -> Result<(), String> {
+async fn open_windows_panel(panel: String) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: open_windows_panel");
     let res =
         tauri::async_runtime::spawn_blocking(move || engine::system::open_windows_panel(&panel))
             .await
-            .map_err(|e| format!("open panel task failed: {e}"));
+            .map_err(|e| AppError::legacy(format!("open panel task failed: {e}")));
     log_err("open_windows_panel", &res);
     res?
 }
@@ -965,18 +965,18 @@ fn cancel_update_download() {
 
 /// Open Explorer with the downloaded file selected (the success state).
 #[tauri::command]
-async fn open_download_folder(path: String) -> Result<(), String> {
+async fn open_download_folder(path: String) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: open_download_folder");
     let res =
         tauri::async_runtime::spawn_blocking(move || engine::update::open_folder_selected(&path))
             .await
-            .map_err(|e| format!("open folder task failed: {e}"));
+            .map_err(|e| AppError::legacy(format!("open folder task failed: {e}")));
     log_err("open_download_folder", &res);
-    res?
+    res?.map_err(AppError::from)
 }
 
 #[tauri::command]
-fn open_path(path: &str, app: tauri::AppHandle) -> Result<(), String> {
+fn open_path(path: &str, app: tauri::AppHandle) -> Result<(), AppError> {
     // open files/folders with the shell default handler - via the official plugin.
     // NEVER build shell strings ourselves: no cmd /C, no injection surface.
     // Scope: only paths inside our own app-data sessions folder ever reach here
@@ -991,22 +991,22 @@ fn open_path(path: &str, app: tauri::AppHandle) -> Result<(), String> {
     res
 }
 
-fn open_path_inner(path: &str, app: &tauri::AppHandle) -> Result<(), String> {
+fn open_path_inner(path: &str, app: &tauri::AppHandle) -> Result<(), AppError> {
     let allowed_root = engine::storage::sessions_root();
     let target = std::path::Path::new(path);
     let canonical = target
         .canonicalize()
-        .map_err(|e| format!("path not found: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("path not found: {e}")))?;
     let canonical_root = allowed_root
         .canonicalize()
-        .map_err(|e| format!("app data unavailable: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("app data unavailable: {e}")))?;
     if !canonical.starts_with(&canonical_root) {
-        return Err("path is outside the app data folder".into());
+        return Err(AppError::legacy("path is outside the app data folder"));
     }
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_path(canonical.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| format!("cannot open: {e}"))
+        .map_err(|e| AppError::legacy(format!("cannot open: {e}")))
 }
 
 /// App version from the single source of truth (tauri.conf.json → Cargo.toml
@@ -1181,14 +1181,15 @@ fn restore_window_geometry(app: &tauri::App, win: &tauri::WebviewWindow) -> bool
 /// (cancel download, stop + save the session) runs. Reached from the tray
 /// Exit item only: the X button hides and never quits.
 #[tauri::command]
-fn quit_app(app: tauri::AppHandle) -> Result<(), String> {
+fn quit_app(app: tauri::AppHandle) -> Result<(), AppError> {
     use tauri::Manager;
     engine::logging::info("app quitting (close requested)");
     tray::begin_quit();
     let win = app
         .get_webview_window(tray::MAIN_WINDOW)
-        .ok_or_else(|| "main window is gone".to_string())?;
-    win.close().map_err(|e| format!("close failed: {e}"))
+        .ok_or_else(|| AppError::legacy("main window is gone"))?;
+    win.close()
+        .map_err(|e| AppError::legacy(format!("close failed: {e}")))
 }
 
 /// Frontend crash reports (window.onerror / unhandled rejections):
@@ -1200,7 +1201,7 @@ fn quit_app(app: tauri::AppHandle) -> Result<(), String> {
 /// The text is flattened first: a raw newline would let the frontend
 /// FORGE a log line (the writer appends one line per message).
 #[tauri::command]
-fn log_frontend_error(message: String) -> Result<(), String> {
+fn log_frontend_error(message: String) -> Result<(), AppError> {
     let short: String = engine::logging::flatten(&message, 500);
     engine::logging::error(&format!("frontend: {short}"));
     Ok(())
@@ -1211,7 +1212,7 @@ fn log_frontend_error(message: String) -> Result<(), String> {
 /// keep this rare (user clicks and failures only): anything per-tick would
 /// log-bomb just like a render loop would.
 #[tauri::command]
-fn log_frontend_info(message: String) -> Result<(), String> {
+fn log_frontend_info(message: String) -> Result<(), AppError> {
     let short: String = engine::logging::flatten(&message, 500);
     engine::logging::info(&format!("frontend: {short}"));
     Ok(())
@@ -1239,7 +1240,7 @@ const OPEN_URL_ALLOWED_HOSTS: [&str; 4] = [
 ];
 
 #[tauri::command]
-fn open_url(url: &str, app: tauri::AppHandle) -> Result<(), String> {
+fn open_url(url: &str, app: tauri::AppHandle) -> Result<(), AppError> {
     // open external links (repo, support, releases) in the system browser.
     // Enforced allowlist: same hosts the capability file lists, verified on
     // OUR side (Rust) because plugin capabilities only scope the JS command
@@ -1252,18 +1253,18 @@ fn open_url(url: &str, app: tauri::AppHandle) -> Result<(), String> {
     res
 }
 
-fn open_url_inner(url: &str, app: &tauri::AppHandle) -> Result<(), String> {
+fn open_url_inner(url: &str, app: &tauri::AppHandle) -> Result<(), AppError> {
     let parsed = url
         .parse::<tauri::Url>()
-        .map_err(|_| format!("invalid url: {url}"))?;
+        .map_err(|_| AppError::legacy(format!("invalid url: {url}")))?;
     let scheme = parsed.scheme();
     if scheme != "https" || !OPEN_URL_ALLOWED_HOSTS.contains(&parsed.host_str().unwrap_or("")) {
-        return Err(format!("url not allowed: {url}"));
+        return Err(AppError::legacy(format!("url not allowed: {url}")));
     }
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_url(url.to_string(), None::<&str>)
-        .map_err(|e| format!("cannot open url: {e}"))
+        .map_err(|e| AppError::legacy(format!("cannot open url: {e}")))
 }
 
 fn current_status(eng: &Engine) -> StatusPayload {

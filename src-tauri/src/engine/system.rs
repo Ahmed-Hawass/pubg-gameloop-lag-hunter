@@ -2899,7 +2899,7 @@ pub fn query_tweak_states() -> TweakStates {
 }
 
 /// Open a Windows settings panel - strictly whitelisted, never a free string.
-pub fn open_windows_panel(panel: &str) -> Result<(), String> {
+pub fn open_windows_panel(panel: &str) -> Result<(), AppError> {
     // control.exe only opens .cpl APPLETS - a standalone exe handed to it
     // fails silently (this exact bug: the Pagefile button launched
     // control.exe with a non-applet and nothing appeared). Each arm
