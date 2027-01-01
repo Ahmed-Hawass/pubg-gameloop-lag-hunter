@@ -433,26 +433,22 @@ fn system_exe_paths_come_from_the_os_itself() {
 
 #[test]
 fn ps_timeout_maps_to_machine_key() {
-    assert_eq!(
-        map_ps_timeout("powershell timed out".into()),
-        POWERSHELL_TIMEOUT
-    );
-    assert_eq!(
-        map_ps_timeout("powershell spawn failed: boom".into()),
-        "powershell spawn failed: boom"
-    );
+    let timeout = map_ps_timeout("powershell timed out".into());
+    assert_eq!(timeout.code, POWERSHELL_TIMEOUT);
+    assert_eq!(timeout.detail.as_deref(), Some("powershell timed out"));
+    let other = map_ps_timeout("powershell spawn failed: boom".into());
+    assert_eq!(other.code, "powershell spawn failed: boom");
+    assert_eq!(other.detail, None);
 }
 
 #[test]
 fn inventory_errors_use_localizable_keys_except_timeouts() {
-    assert_eq!(
-        map_inventory_error("powershell timed out".into(), SYSTEM_DISKS_FAILED),
-        POWERSHELL_TIMEOUT
-    );
-    assert_eq!(
-        map_inventory_error("powershell exited nonzero".into(), SYSTEM_DISKS_FAILED),
-        SYSTEM_DISKS_FAILED
-    );
+    let timeout = map_inventory_error("powershell timed out".into(), SYSTEM_DISKS_FAILED);
+    assert_eq!(timeout.code, POWERSHELL_TIMEOUT);
+    assert_eq!(timeout.detail.as_deref(), Some("powershell timed out"));
+    let failed = map_inventory_error("powershell exited nonzero".into(), SYSTEM_DISKS_FAILED);
+    assert_eq!(failed.code, SYSTEM_DISKS_FAILED);
+    assert_eq!(failed.detail.as_deref(), Some("powershell exited nonzero"));
 }
 
 #[test]

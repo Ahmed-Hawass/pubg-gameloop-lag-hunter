@@ -12,6 +12,8 @@
 // handle opens (a reused PID must never kill a stranger), and GameLoop +
 // our own binaries are refused even if the UI passes them.
 
+use super::error::AppError;
+
 /// Machine keys surfaced to the UI (keys, not sentences: the locales own
 /// every human word; unknown failures stay technical lines).
 pub const PROCESS_NOT_FOUND: &str = "PROCESS_NOT_FOUND";
@@ -28,12 +30,12 @@ pub const PROCESS_REFUSED: &str = "PROCESS_REFUSED";
 /// Bounded to the first 200 PIDs: each member pays open-handle + verify
 /// re-reads, so an unbounded IPC list could stall the blocking pool
 /// (bounded everything).
-pub fn end_processes(pids: &[u32]) -> Result<(), String> {
+pub fn end_processes(pids: &[u32]) -> Result<(), AppError> {
     use std::collections::HashSet;
     let mut seen = HashSet::new();
-    let mut denied = false;
-    let mut refused = false;
-    let mut failed = false;
+    let mut refused_detail: Option<String> = None;
+    let mut denied_detail: Option<String> = None;
+    let mut failed_detail: Option<String> = None;
     let mut attempted = false;
     for &pid in pids.iter().take(200) {
         if pid == 0 || !seen.insert(pid) {
@@ -42,23 +44,29 @@ pub fn end_processes(pids: &[u32]) -> Result<(), String> {
         attempted = true;
         match end_process(pid) {
             Ok(()) => {}
-            Err(e) if e == PROCESS_NOT_FOUND => {}
-            Err(e) if e == PROCESS_ACCESS_DENIED => denied = true,
-            Err(e) if e == PROCESS_REFUSED => refused = true,
-            Err(_) => failed = true,
+            Err(e) if e.code == PROCESS_NOT_FOUND => {}
+            Err(e) if e.code == PROCESS_ACCESS_DENIED => {
+                denied_detail.get_or_insert_with(|| e.to_string());
+            }
+            Err(e) if e.code == PROCESS_REFUSED => {
+                refused_detail.get_or_insert_with(|| e.to_string());
+            }
+            Err(e) => {
+                failed_detail.get_or_insert_with(|| e.to_string());
+            }
         }
     }
     if !attempted {
-        return Err(PROCESS_REFUSED.into());
+        return Err(AppError::new(PROCESS_REFUSED));
     }
-    if refused {
-        return Err(PROCESS_REFUSED.into());
+    if let Some(detail) = refused_detail {
+        return Err(AppError::with_detail(PROCESS_REFUSED, detail));
     }
-    if denied {
-        return Err(PROCESS_ACCESS_DENIED.into());
+    if let Some(detail) = denied_detail {
+        return Err(AppError::with_detail(PROCESS_ACCESS_DENIED, detail));
     }
-    if failed {
-        return Err(PROCESS_KILL_FAILED.into());
+    if let Some(detail) = failed_detail {
+        return Err(AppError::with_detail(PROCESS_KILL_FAILED, detail));
     }
     Ok(())
 }
@@ -67,14 +75,17 @@ pub fn end_processes(pids: &[u32]) -> Result<(), String> {
 /// on a confirmed exit, Err(machine key) otherwise. Every outcome is
 /// logged by the caller (lib.rs logs all command failures); the audit
 /// line here names name/pid/result with no user paths.
-pub fn end_process(pid: u32) -> Result<(), String> {
+pub fn end_process(pid: u32) -> Result<(), AppError> {
     if pid == 0 {
-        return Err(PROCESS_REFUSED.into());
+        return Err(AppError::new(PROCESS_REFUSED));
     }
     #[cfg(not(windows))]
     {
         let _ = pid;
-        return Err(PROCESS_KILL_FAILED.into());
+        return Err(AppError::with_detail(
+            PROCESS_KILL_FAILED,
+            "ending processes is Windows-only",
+        ));
     }
     #[cfg(windows)]
     {
@@ -115,7 +126,7 @@ fn refuse_by_identity(session: Option<u32>, name: Option<&str>, path: Option<&st
 }
 
 #[cfg(windows)]
-fn end_process_windows(pid: u32) -> Result<(), String> {
+fn end_process_windows(pid: u32) -> Result<(), AppError> {
     // Open first, ask questions after: the handle pins the process
     // object, so a PID recycled between listing and acting is harmless
     // (every check below reads the opened object itself, never a
@@ -126,9 +137,15 @@ fn end_process_windows(pid: u32) -> Result<(), String> {
             let err = GetLastError();
             if err == ERROR_ACCESS_DENIED {
                 super::logging::info(&format!("end process denied: pid={pid}"));
-                return Err(PROCESS_ACCESS_DENIED.into());
+                return Err(AppError::with_detail(
+                    PROCESS_ACCESS_DENIED,
+                    format!("open denied: pid={pid} os={err}"),
+                ));
             }
-            return Err(PROCESS_NOT_FOUND.into());
+            return Err(AppError::with_detail(
+                PROCESS_NOT_FOUND,
+                format!("open failed: pid={pid} os={err}"),
+            ));
         }
         // identity AND kind from the handle itself: GameLoop, ourselves,
         // non-app kinds, and the shared runtime refuse here no matter
@@ -136,12 +153,13 @@ fn end_process_windows(pid: u32) -> Result<(), String> {
         let (name, path) = handle_name_and_path(handle);
         let session = super::system::process_session_id(pid);
         if refuse_by_identity(session, name.as_deref(), path.as_deref()) {
-            super::logging::warn(&format!(
-                "end process refused (protected): {} pid={pid}",
+            let detail = format!(
+                "protected process refused: {} pid={pid}",
                 name.as_deref().unwrap_or("?")
-            ));
+            );
+            super::logging::warn(&format!("end process refused ({detail})"));
             CloseHandle(handle);
-            return Err(PROCESS_REFUSED.into());
+            return Err(AppError::with_detail(PROCESS_REFUSED, detail));
         }
         let ok = TerminateProcess(handle, 1);
         CloseHandle(handle);
@@ -149,10 +167,16 @@ fn end_process_windows(pid: u32) -> Result<(), String> {
             let err = GetLastError();
             if err == ERROR_ACCESS_DENIED {
                 super::logging::info(&format!("end process denied: pid={pid}"));
-                return Err(PROCESS_ACCESS_DENIED.into());
+                return Err(AppError::with_detail(
+                    PROCESS_ACCESS_DENIED,
+                    format!("terminate denied: pid={pid} os={err}"),
+                ));
             }
             super::logging::warn(&format!("end process failed: pid={pid} os={err}"));
-            return Err(PROCESS_KILL_FAILED.into());
+            return Err(AppError::with_detail(
+                PROCESS_KILL_FAILED,
+                format!("terminate failed: pid={pid} os={err}"),
+            ));
         }
         let wanted = name.unwrap_or_default();
         // verify by re-read: the PID must be gone (or recycled under
@@ -174,10 +198,9 @@ fn end_process_windows(pid: u32) -> Result<(), String> {
                         return Ok(());
                     }
                     if std::time::Instant::now() >= deadline {
-                        super::logging::warn(&format!(
-                            "end process still alive: {wanted} pid={pid}"
-                        ));
-                        return Err(PROCESS_KILL_FAILED.into());
+                        let detail = format!("still alive after termination: {wanted} pid={pid}");
+                        super::logging::warn(&format!("end process {detail}"));
+                        return Err(AppError::with_detail(PROCESS_KILL_FAILED, detail));
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
@@ -186,10 +209,10 @@ fn end_process_windows(pid: u32) -> Result<(), String> {
                     // claim success without positive evidence that the
                     // pid disappeared; keep waiting, then report failure
                     if std::time::Instant::now() >= deadline {
-                        super::logging::warn(&format!(
-                            "end process unverified: {wanted} pid={pid}"
-                        ));
-                        return Err(PROCESS_KILL_FAILED.into());
+                        let detail =
+                            format!("exit unverified after termination: {wanted} pid={pid}");
+                        super::logging::warn(&format!("end process {detail}"));
+                        return Err(AppError::with_detail(PROCESS_KILL_FAILED, detail));
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
@@ -376,7 +399,7 @@ mod tests {
 
     #[test]
     fn zero_pid_refuses_without_touching_the_os() {
-        assert_eq!(end_process(0).unwrap_err(), PROCESS_REFUSED);
+        assert_eq!(end_process(0).unwrap_err().code, PROCESS_REFUSED);
     }
 
     /// A process in session 0 is a SERVICE, whatever folder it runs from.
@@ -432,16 +455,18 @@ mod tests {
     fn own_pid_refuses_through_the_handle_path() {
         // the test runner itself: openable, but our own binary is never
         // a target (exercises the handle-first guard with zero risk)
-        assert_eq!(
-            end_process(std::process::id()).unwrap_err(),
-            PROCESS_REFUSED
-        );
+        let err = end_process(std::process::id()).unwrap_err();
+        assert_eq!(err.code, PROCESS_REFUSED);
+        assert!(err
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("protected")));
     }
 
     #[test]
     fn group_kill_refuses_empty_and_zero_only_lists() {
-        assert_eq!(end_processes(&[]).unwrap_err(), PROCESS_REFUSED);
-        assert_eq!(end_processes(&[0, 0]).unwrap_err(), PROCESS_REFUSED);
+        assert_eq!(end_processes(&[]).unwrap_err().code, PROCESS_REFUSED);
+        assert_eq!(end_processes(&[0, 0]).unwrap_err().code, PROCESS_REFUSED);
     }
 
     #[cfg(windows)]
@@ -449,9 +474,8 @@ mod tests {
     fn group_kill_preserves_refused_key_for_a_protected_member() {
         // the test runner itself is protected: the group result must stay
         // PROCESS_REFUSED instead of collapsing into PROCESS_KILL_FAILED
-        assert_eq!(
-            end_processes(&[std::process::id()]).unwrap_err(),
-            PROCESS_REFUSED
-        );
+        // and keep the member's technical detail for logs
+        let err = end_processes(&[std::process::id()]).unwrap_err();
+        assert_eq!(err.code, PROCESS_REFUSED);
     }
 }
