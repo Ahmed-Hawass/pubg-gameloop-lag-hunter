@@ -78,30 +78,35 @@ fn watch_gameloop(app: tauri::AppHandle) {
 // the async runtime; the UI stays alive no matter how slow the query.
 
 #[tauri::command]
-async fn system_info() -> Result<engine::system::SystemInfo, String> {
+async fn system_info() -> Result<engine::system::SystemInfo, AppError> {
     let _t = engine::logging::timed("ipc: system_info");
     engine::system::system_info_async("system-page").await
 }
 
 #[tauri::command]
-async fn system_disks() -> Result<Vec<engine::system::DiskInfo>, String> {
+async fn system_disks() -> Result<Vec<engine::system::DiskInfo>, AppError> {
     let _t = engine::logging::timed("ipc: system_disks");
     engine::system::system_disks_async("system-page").await
 }
 
 #[tauri::command]
-async fn game_loop_installation_status() -> Result<engine::emulator::InstallationStatus, String> {
+async fn game_loop_installation_status() -> Result<engine::emulator::InstallationStatus, AppError> {
     let _t = engine::logging::timed("ipc: game_loop_installation_status");
     let res = tauri::async_runtime::spawn_blocking(engine::sampler::probe_installation_status)
         .await
-        .map_err(|e| format!("GameLoop installation task failed: {e}"))
+        .map_err(|e| {
+            AppError::with_detail(
+                "GAMELOOP_INSTALL_STATUS_UNKNOWN",
+                format!("GameLoop installation task failed: {e}"),
+            )
+        })
         .and_then(|r| r);
     log_err("game_loop_installation_status", &res);
     res
 }
 
 #[tauri::command]
-async fn top_processes(force: bool) -> Result<engine::system::TopProcesses, String> {
+async fn top_processes(force: bool) -> Result<engine::system::TopProcesses, AppError> {
     let _t = engine::logging::timed("ipc: top_processes");
     // first call on a run pays a PowerShell spawn - blocking pool, never the
     // async runtime. force=true (manual refresh button) pays it every time
@@ -109,16 +114,16 @@ async fn top_processes(force: bool) -> Result<engine::system::TopProcesses, Stri
     if force {
         tauri::async_runtime::spawn_blocking(engine::system::top_processes_fresh)
             .await
-            .map_err(|e| format!("top processes task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("top processes task failed: {e}")))?
     } else {
         tauri::async_runtime::spawn_blocking(engine::system::top_processes_cached)
             .await
-            .map_err(|e| format!("top processes task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("top processes task failed: {e}")))?
     }
 }
 
 #[tauri::command]
-async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, String> {
+async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, AppError> {
     let _t = engine::logging::timed("ipc: system_checks");
     // same contract as top_processes: force=true (manual refresh button)
     // pays a fresh PowerShell spawn and warms the cache; the silent poll
@@ -126,11 +131,11 @@ async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, Stri
     if force {
         tauri::async_runtime::spawn_blocking(engine::system::system_checks_fresh)
             .await
-            .map_err(|e| format!("system checks task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("system checks task failed: {e}")))?
     } else {
         tauri::async_runtime::spawn_blocking(engine::system::system_checks_cached)
             .await
-            .map_err(|e| format!("system checks task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("system checks task failed: {e}")))?
     }
 }
 
@@ -140,11 +145,16 @@ async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, Stri
 /// (no silent elevation); only real failures after attempts are logged
 /// like every command failure.
 #[tauri::command]
-async fn end_processes(pids: Vec<u32>) -> Result<(), String> {
+async fn end_processes(pids: Vec<u32>) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: end_processes");
     let res = tauri::async_runtime::spawn_blocking(move || engine::prockill::end_processes(&pids))
         .await
-        .map_err(|e| format!("end process task failed: {e}"))
+        .map_err(|e| {
+            AppError::with_detail(
+                "PROCESS_KILL_FAILED",
+                format!("end process task failed: {e}"),
+            )
+        })
         .and_then(|r| r);
     // "cancelled" has no meaning here (no UAC in this path): every Err
     // is a real outcome worth one log line for user reports.

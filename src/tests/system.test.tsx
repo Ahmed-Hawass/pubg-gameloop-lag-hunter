@@ -97,6 +97,18 @@ describe("SystemView", () => {
     expect(apiMock.systemDisks).toHaveBeenCalledTimes(2);
   });
 
+  it("structured disk failures map to translated copy without technical detail", async () => {
+    apiMock.systemInfo.mockResolvedValue({ ...info, disks: [] });
+    apiMock.systemDisks.mockRejectedValueOnce({
+      code: "SYSTEM_DISKS_FAILED",
+      detail: "powershell exited nonzero: provider unavailable",
+    });
+    render(React.createElement(SystemView, { active: true }));
+    await screen.findByText("Intel Core i7-6820HQ");
+    expect(await screen.findByText(en.errors.SYSTEM_DISKS_FAILED)).toBeTruthy();
+    expect(screen.queryByText(/provider unavailable/)).toBeNull();
+  });
+
   it("renders spec cards, storage, device rows and copies the sheet", async () => {
     const user = userEvent.setup();
     apiMock.systemInfo.mockResolvedValue(info);

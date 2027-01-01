@@ -270,7 +270,7 @@ impl Engine {
                 super::logging::error(&format!(
                     "start blocked: GameLoop detection failed: {error}"
                 ));
-                return Err(format!("GAMELOOP_DETECTION_FAILED: {error}"));
+                return Err(error.to_string());
             }
         };
         if let Some(code) = start_gate_error(detection.presence, detection.installation) {

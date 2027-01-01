@@ -1,6 +1,7 @@
 // system.rs - one-shot, read-only system queries: rig info, top processes,
 // environment checks. Nothing here ever modifies the user's machine.
 
+use super::error::AppError;
 use std::fs;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -38,18 +39,18 @@ pub const SYSTEM_DISKS_FAILED: &str = "SYSTEM_DISKS_FAILED";
 /// A PowerShell timeout becomes the machine key above (logged by the caller
 /// first, so the log keeps the original detail); any other error passes
 /// through untouched.
-fn map_ps_timeout(err: String) -> String {
+fn map_ps_timeout(err: String) -> AppError {
     if err.contains("timed out") {
-        POWERSHELL_TIMEOUT.into()
+        AppError::with_detail(POWERSHELL_TIMEOUT, err)
     } else {
-        err
+        AppError::legacy(err)
     }
 }
-fn map_inventory_error(err: String, failure_key: &str) -> String {
+fn map_inventory_error(err: String, failure_key: &str) -> AppError {
     if err.contains("timed out") {
-        POWERSHELL_TIMEOUT.into()
+        AppError::with_detail(POWERSHELL_TIMEOUT, err)
     } else {
-        failure_key.into()
+        AppError::with_detail(failure_key, err)
     }
 }
 pub(crate) fn ps(script: &str) -> Result<String, String> {
@@ -220,7 +221,7 @@ static SYSTEM_DISKS_QUERY: SingleFlight<Vec<DiskInfo>> = SingleFlight::new();
 
 struct Flight<T> {
     id: u64,
-    result: Mutex<Option<Result<T, String>>>,
+    result: Mutex<Option<Result<T, AppError>>>,
     ready: Condvar,
     waiters: AtomicU64,
 }
@@ -228,7 +229,7 @@ struct Flight<T> {
 struct FlightOutcome<T> {
     id: u64,
     shared: bool,
-    result: Result<T, String>,
+    result: Result<T, AppError>,
 }
 
 struct SingleFlight<T> {
@@ -246,7 +247,7 @@ impl<T> SingleFlight<T> {
 }
 
 impl<T: Clone> SingleFlight<T> {
-    fn run(&self, query: impl FnOnce() -> Result<T, String>) -> FlightOutcome<T> {
+    fn run(&self, query: impl FnOnce() -> Result<T, AppError>) -> FlightOutcome<T> {
         let (flight, leader) = {
             let mut current = self.current.lock().unwrap_or_else(|p| p.into_inner());
             match current.as_ref() {
@@ -378,7 +379,7 @@ fn log_inventory_result(
     id: u64,
     shared: bool,
     elapsed: std::time::Duration,
-    result: &Result<impl Sized, String>,
+    result: &Result<impl Sized, AppError>,
 ) {
     let role = if shared { "shared" } else { "leader" };
     match result {
@@ -389,7 +390,7 @@ fn log_inventory_result(
         Err(e) => super::logging::warn(&format!(
             "system inventory phase={phase} attempt={id} source={source} role={role} outcome=error elapsed_ms={} error={}",
             elapsed.as_millis(),
-            super::logging::flatten(e, 180)
+            super::logging::flatten(&e.to_string(), 180)
         )),
     }
 }
@@ -398,7 +399,7 @@ fn log_inventory_result(
 /// machine. MUST be called from an async context - the first run pays the
 /// PowerShell core inventory on the blocking pool. Disk enumeration is
 /// separate so a slow storage provider cannot hold up the device details.
-pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
+pub async fn system_info_async(source: &str) -> Result<SystemInfo, AppError> {
     if let Some(cached) = SYSTEM_CACHE.get() {
         let mut info = cached.clone();
         if let Some(disks) = cached_system_disks() {
@@ -419,7 +420,7 @@ pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
 
     let started = std::time::Instant::now();
     let outcome = tauri::async_runtime::spawn_blocking(|| {
-        SYSTEM_QUERY.run(|| -> Result<SystemInfo, String> {
+        SYSTEM_QUERY.run(|| -> Result<SystemInfo, AppError> {
             if let Some(cached) = SYSTEM_CACHE.get() {
                 return Ok(cached.clone());
             }
@@ -435,7 +436,9 @@ pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
         })
     })
     .await
-    .map_err(|e| format!("system info task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(SYSTEM_INFO_FAILED, format!("system info task failed: {e}"))
+    })?;
     log_inventory_result(
         "core",
         source,
@@ -451,7 +454,7 @@ pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
     Ok(info)
 }
 
-pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, String> {
+pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, AppError> {
     if let Some(disks) = cached_system_disks() {
         return Ok(disks);
     }
@@ -470,7 +473,7 @@ pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, String> {
 
     let started = std::time::Instant::now();
     let outcome = tauri::async_runtime::spawn_blocking(|| {
-        SYSTEM_DISKS_QUERY.run(|| -> Result<Vec<DiskInfo>, String> {
+        SYSTEM_DISKS_QUERY.run(|| -> Result<Vec<DiskInfo>, AppError> {
             if let Some(disks) = cached_system_disks() {
                 return Ok(disks);
             }
@@ -490,7 +493,9 @@ pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, String> {
         })
     })
     .await
-    .map_err(|e| format!("system disk task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(SYSTEM_DISKS_FAILED, format!("system disk task failed: {e}"))
+    })?;
     log_inventory_result(
         "disks",
         source,
@@ -601,18 +606,18 @@ static CHECKS_REFRESHING: AtomicBool = AtomicBool::new(false);
 static TOP_QUERY_LOCK: Mutex<()> = Mutex::new(());
 static CHECKS_QUERY_LOCK: Mutex<()> = Mutex::new(());
 
-fn query_top_processes_serialized() -> Result<TopProcesses, String> {
+fn query_top_processes_serialized() -> Result<TopProcesses, AppError> {
     let _guard = TOP_QUERY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     query_top_processes()
 }
 
-fn query_system_checks_serialized() -> Result<SystemChecks, String> {
+fn query_system_checks_serialized() -> Result<SystemChecks, AppError> {
     let _guard = CHECKS_QUERY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     query_system_checks()
 }
 /// top processes with TTL: returns the cached copy immediately when one
 /// exists (even stale) and refreshes in the background past the TTL.
-pub fn top_processes_cached() -> Result<TopProcesses, String> {
+pub fn top_processes_cached() -> Result<TopProcesses, AppError> {
     if let Some(cached) = TOP_PROCESSES_CACHE.get() {
         // stale - serve the copy now, refresh in the background
         if !TOP_PROCESSES_CACHE.fresh_for(TOP_PROCESSES_TTL)
@@ -639,14 +644,14 @@ pub fn top_processes_cached() -> Result<TopProcesses, String> {
 /// manual refresh button (the cached path would return the same numbers
 /// the silent poll already shows). Warms the cache so the next silent
 /// poll doesn't flash older numbers right after a manual refresh.
-pub fn top_processes_fresh() -> Result<TopProcesses, String> {
+pub fn top_processes_fresh() -> Result<TopProcesses, AppError> {
     let fresh = query_top_processes_serialized()?;
     TOP_PROCESSES_CACHE.set(fresh.clone());
     Ok(fresh)
 }
 
 /// System checks with TTL: same stale-while-revalidate pattern.
-pub fn system_checks_cached() -> Result<SystemChecks, String> {
+pub fn system_checks_cached() -> Result<SystemChecks, AppError> {
     if let Some(cached) = SYSTEM_CHECKS_CACHE.get() {
         if !SYSTEM_CHECKS_CACHE.fresh_for(SYSTEM_CHECKS_TTL)
             && CHECKS_REFRESHING
@@ -669,7 +674,7 @@ pub fn system_checks_cached() -> Result<SystemChecks, String> {
 
 /// System checks, bypassing the cache: a synchronous fresh read for the
 /// manual refresh button (same contract as top_processes_fresh).
-pub fn system_checks_fresh() -> Result<SystemChecks, String> {
+pub fn system_checks_fresh() -> Result<SystemChecks, AppError> {
     let fresh = query_system_checks_serialized()?;
     SYSTEM_CHECKS_CACHE.set(fresh.clone());
     Ok(fresh)
@@ -1007,7 +1012,7 @@ fn directx_level() -> &'static str {
     }
 }
 
-pub fn query_system_info() -> Result<SystemInfo, String> {
+pub fn query_system_info() -> Result<SystemInfo, AppError> {
     let text = ps_with_timeout(
         r#"
 $pr = Get-CimInstance Win32_Processor | Select-Object -First 1
@@ -1146,7 +1151,7 @@ $vr = (Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentRefreshR
     Ok(info)
 }
 
-pub fn query_system_disks() -> Result<Vec<DiskInfo>, String> {
+pub fn query_system_disks() -> Result<Vec<DiskInfo>, AppError> {
     let text = ps_with_timeout(
         r#"
 Get-PhysicalDisk | ForEach-Object {
@@ -1660,7 +1665,7 @@ fn is_shared_webview_runtime(name: &str) -> bool {
     super::sampler::strip_exe_suffix(name).eq_ignore_ascii_case("msedgewebview2")
 }
 
-pub fn query_top_processes() -> Result<TopProcesses, String> {
+pub fn query_top_processes() -> Result<TopProcesses, AppError> {
     // Fully native: one Toolhelp pass plus one limited handle per PID.
     // No PowerShell spawn per poll (the old one-second-plus cost center,
     // and the phantom PowerShell row it measured into its own answer).
@@ -1669,7 +1674,7 @@ pub fn query_top_processes() -> Result<TopProcesses, String> {
     // always produces the same answer.
     let raws = native_snapshot().map_err(|e| {
         super::logging::warn(&format!("top processes query failed: {e}"));
-        e
+        AppError::legacy(e)
     })?;
     let windir = super::system::windows_dir().to_string_lossy().into_owned();
     // self-measurement guard (generic on every machine): our own PID
@@ -2032,7 +2037,7 @@ fn ss_policy_key_exists() -> bool {
         .is_ok()
 }
 
-pub fn query_system_checks() -> Result<SystemChecks, String> {
+pub fn query_system_checks() -> Result<SystemChecks, AppError> {
     // ---- registry-sourced checks FIRST, in-process (winreg): the batch
     // below keeps only what genuinely needs a command (powercfg, CIM,
     // disks) - every registry line moved here is one spawn-line less that
