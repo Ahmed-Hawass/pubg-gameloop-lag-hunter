@@ -698,8 +698,6 @@ export type CleanupProgress = {
 
 export interface Settings {
   version: number;
-  /** legacy from v2 - ignored by the engine */
-  sensitivity: string;
   /** default auto-stop in minutes (5..=120) */
   auto_stop_minutes: number;
   /** "auto" | "en" | "ar" - "auto" follows the OS at launch */
@@ -720,7 +718,6 @@ export interface Settings {
   show_unsupported: boolean;
   /** UI zoom percent (80..=125, 100 = no zoom) */
   ui_zoom_pct: number;
-  thresholds: Thresholds;
 }
 
 // ---- reports ------------------------------------------------------------
