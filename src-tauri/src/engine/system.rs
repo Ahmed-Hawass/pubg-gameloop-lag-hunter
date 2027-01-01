@@ -1,6 +1,7 @@
 // system.rs - one-shot, read-only system queries: rig info, top processes,
 // environment checks. Nothing here ever modifies the user's machine.
 
+use super::error::AppError;
 use std::fs;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -9,6 +10,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const NO_WINDOW: u32 = 0x0800_0000;
+
+mod pagefile;
+
+pub use pagefile::{
+    drive_free_mb_for, fixed_drives, pagefile_settings, ram_total_mb, recommended_pagefile_mb,
+    PagefileDriveState, PagefileMode, PagefileSettings,
+};
+pub(crate) use pagefile::{pagefile_pending, parse_drive_mode, read_pagefile_flag_and_entries};
 
 /// PowerShell runner shared with the tweaks writer (crate-visible so the
 /// write path reuses the exact same spawn flags, never its own variant).
@@ -30,18 +39,18 @@ pub const SYSTEM_DISKS_FAILED: &str = "SYSTEM_DISKS_FAILED";
 /// A PowerShell timeout becomes the machine key above (logged by the caller
 /// first, so the log keeps the original detail); any other error passes
 /// through untouched.
-fn map_ps_timeout(err: String) -> String {
+fn map_ps_timeout(err: String) -> AppError {
     if err.contains("timed out") {
-        POWERSHELL_TIMEOUT.into()
+        AppError::with_detail(POWERSHELL_TIMEOUT, err)
     } else {
-        err
+        AppError::legacy(err)
     }
 }
-fn map_inventory_error(err: String, failure_key: &str) -> String {
+fn map_inventory_error(err: String, failure_key: &str) -> AppError {
     if err.contains("timed out") {
-        POWERSHELL_TIMEOUT.into()
+        AppError::with_detail(POWERSHELL_TIMEOUT, err)
     } else {
-        failure_key.into()
+        AppError::with_detail(failure_key, err)
     }
 }
 pub(crate) fn ps(script: &str) -> Result<String, String> {
@@ -212,7 +221,7 @@ static SYSTEM_DISKS_QUERY: SingleFlight<Vec<DiskInfo>> = SingleFlight::new();
 
 struct Flight<T> {
     id: u64,
-    result: Mutex<Option<Result<T, String>>>,
+    result: Mutex<Option<Result<T, AppError>>>,
     ready: Condvar,
     waiters: AtomicU64,
 }
@@ -220,7 +229,7 @@ struct Flight<T> {
 struct FlightOutcome<T> {
     id: u64,
     shared: bool,
-    result: Result<T, String>,
+    result: Result<T, AppError>,
 }
 
 struct SingleFlight<T> {
@@ -238,7 +247,7 @@ impl<T> SingleFlight<T> {
 }
 
 impl<T: Clone> SingleFlight<T> {
-    fn run(&self, query: impl FnOnce() -> Result<T, String>) -> FlightOutcome<T> {
+    fn run(&self, query: impl FnOnce() -> Result<T, AppError>) -> FlightOutcome<T> {
         let (flight, leader) = {
             let mut current = self.current.lock().unwrap_or_else(|p| p.into_inner());
             match current.as_ref() {
@@ -370,7 +379,7 @@ fn log_inventory_result(
     id: u64,
     shared: bool,
     elapsed: std::time::Duration,
-    result: &Result<impl Sized, String>,
+    result: &Result<impl Sized, AppError>,
 ) {
     let role = if shared { "shared" } else { "leader" };
     match result {
@@ -381,7 +390,7 @@ fn log_inventory_result(
         Err(e) => super::logging::warn(&format!(
             "system inventory phase={phase} attempt={id} source={source} role={role} outcome=error elapsed_ms={} error={}",
             elapsed.as_millis(),
-            super::logging::flatten(e, 180)
+            super::logging::flatten(&e.to_string(), 180)
         )),
     }
 }
@@ -390,7 +399,7 @@ fn log_inventory_result(
 /// machine. MUST be called from an async context - the first run pays the
 /// PowerShell core inventory on the blocking pool. Disk enumeration is
 /// separate so a slow storage provider cannot hold up the device details.
-pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
+pub async fn system_info_async(source: &str) -> Result<SystemInfo, AppError> {
     if let Some(cached) = SYSTEM_CACHE.get() {
         let mut info = cached.clone();
         if let Some(disks) = cached_system_disks() {
@@ -411,7 +420,7 @@ pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
 
     let started = std::time::Instant::now();
     let outcome = tauri::async_runtime::spawn_blocking(|| {
-        SYSTEM_QUERY.run(|| -> Result<SystemInfo, String> {
+        SYSTEM_QUERY.run(|| -> Result<SystemInfo, AppError> {
             if let Some(cached) = SYSTEM_CACHE.get() {
                 return Ok(cached.clone());
             }
@@ -427,7 +436,9 @@ pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
         })
     })
     .await
-    .map_err(|e| format!("system info task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(SYSTEM_INFO_FAILED, format!("system info task failed: {e}"))
+    })?;
     log_inventory_result(
         "core",
         source,
@@ -443,7 +454,7 @@ pub async fn system_info_async(source: &str) -> Result<SystemInfo, String> {
     Ok(info)
 }
 
-pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, String> {
+pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, AppError> {
     if let Some(disks) = cached_system_disks() {
         return Ok(disks);
     }
@@ -462,7 +473,7 @@ pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, String> {
 
     let started = std::time::Instant::now();
     let outcome = tauri::async_runtime::spawn_blocking(|| {
-        SYSTEM_DISKS_QUERY.run(|| -> Result<Vec<DiskInfo>, String> {
+        SYSTEM_DISKS_QUERY.run(|| -> Result<Vec<DiskInfo>, AppError> {
             if let Some(disks) = cached_system_disks() {
                 return Ok(disks);
             }
@@ -482,7 +493,9 @@ pub async fn system_disks_async(source: &str) -> Result<Vec<DiskInfo>, String> {
         })
     })
     .await
-    .map_err(|e| format!("system disk task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(SYSTEM_DISKS_FAILED, format!("system disk task failed: {e}"))
+    })?;
     log_inventory_result(
         "disks",
         source,
@@ -593,18 +606,18 @@ static CHECKS_REFRESHING: AtomicBool = AtomicBool::new(false);
 static TOP_QUERY_LOCK: Mutex<()> = Mutex::new(());
 static CHECKS_QUERY_LOCK: Mutex<()> = Mutex::new(());
 
-fn query_top_processes_serialized() -> Result<TopProcesses, String> {
+fn query_top_processes_serialized() -> Result<TopProcesses, AppError> {
     let _guard = TOP_QUERY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     query_top_processes()
 }
 
-fn query_system_checks_serialized() -> Result<SystemChecks, String> {
+fn query_system_checks_serialized() -> Result<SystemChecks, AppError> {
     let _guard = CHECKS_QUERY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     query_system_checks()
 }
 /// top processes with TTL: returns the cached copy immediately when one
 /// exists (even stale) and refreshes in the background past the TTL.
-pub fn top_processes_cached() -> Result<TopProcesses, String> {
+pub fn top_processes_cached() -> Result<TopProcesses, AppError> {
     if let Some(cached) = TOP_PROCESSES_CACHE.get() {
         // stale - serve the copy now, refresh in the background
         if !TOP_PROCESSES_CACHE.fresh_for(TOP_PROCESSES_TTL)
@@ -631,14 +644,14 @@ pub fn top_processes_cached() -> Result<TopProcesses, String> {
 /// manual refresh button (the cached path would return the same numbers
 /// the silent poll already shows). Warms the cache so the next silent
 /// poll doesn't flash older numbers right after a manual refresh.
-pub fn top_processes_fresh() -> Result<TopProcesses, String> {
+pub fn top_processes_fresh() -> Result<TopProcesses, AppError> {
     let fresh = query_top_processes_serialized()?;
     TOP_PROCESSES_CACHE.set(fresh.clone());
     Ok(fresh)
 }
 
 /// System checks with TTL: same stale-while-revalidate pattern.
-pub fn system_checks_cached() -> Result<SystemChecks, String> {
+pub fn system_checks_cached() -> Result<SystemChecks, AppError> {
     if let Some(cached) = SYSTEM_CHECKS_CACHE.get() {
         if !SYSTEM_CHECKS_CACHE.fresh_for(SYSTEM_CHECKS_TTL)
             && CHECKS_REFRESHING
@@ -661,7 +674,7 @@ pub fn system_checks_cached() -> Result<SystemChecks, String> {
 
 /// System checks, bypassing the cache: a synchronous fresh read for the
 /// manual refresh button (same contract as top_processes_fresh).
-pub fn system_checks_fresh() -> Result<SystemChecks, String> {
+pub fn system_checks_fresh() -> Result<SystemChecks, AppError> {
     let fresh = query_system_checks_serialized()?;
     SYSTEM_CHECKS_CACHE.set(fresh.clone());
     Ok(fresh)
@@ -999,7 +1012,7 @@ fn directx_level() -> &'static str {
     }
 }
 
-pub fn query_system_info() -> Result<SystemInfo, String> {
+pub fn query_system_info() -> Result<SystemInfo, AppError> {
     let text = ps_with_timeout(
         r#"
 $pr = Get-CimInstance Win32_Processor | Select-Object -First 1
@@ -1138,7 +1151,7 @@ $vr = (Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentRefreshR
     Ok(info)
 }
 
-pub fn query_system_disks() -> Result<Vec<DiskInfo>, String> {
+pub fn query_system_disks() -> Result<Vec<DiskInfo>, AppError> {
     let text = ps_with_timeout(
         r#"
 Get-PhysicalDisk | ForEach-Object {
@@ -1652,7 +1665,7 @@ fn is_shared_webview_runtime(name: &str) -> bool {
     super::sampler::strip_exe_suffix(name).eq_ignore_ascii_case("msedgewebview2")
 }
 
-pub fn query_top_processes() -> Result<TopProcesses, String> {
+pub fn query_top_processes() -> Result<TopProcesses, AppError> {
     // Fully native: one Toolhelp pass plus one limited handle per PID.
     // No PowerShell spawn per poll (the old one-second-plus cost center,
     // and the phantom PowerShell row it measured into its own answer).
@@ -1661,7 +1674,7 @@ pub fn query_top_processes() -> Result<TopProcesses, String> {
     // always produces the same answer.
     let raws = native_snapshot().map_err(|e| {
         super::logging::warn(&format!("top processes query failed: {e}"));
-        e
+        AppError::legacy(e)
     })?;
     let windir = super::system::windows_dir().to_string_lossy().into_owned();
     // self-measurement guard (generic on every machine): our own PID
@@ -2024,7 +2037,7 @@ fn ss_policy_key_exists() -> bool {
         .is_ok()
 }
 
-pub fn query_system_checks() -> Result<SystemChecks, String> {
+pub fn query_system_checks() -> Result<SystemChecks, AppError> {
     // ---- registry-sourced checks FIRST, in-process (winreg): the batch
     // below keeps only what genuinely needs a command (powercfg, CIM,
     // disks) - every registry line moved here is one spawn-line less that
@@ -2105,7 +2118,7 @@ $vt = (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationF
                     .next()
                     .and_then(|v| v.trim().parse().ok())
                     .unwrap_or(0);
-                c.pagefile_ok = pagefile_ok(&c.pagefile_mode, c.pagefile_mb);
+                c.pagefile_ok = pagefile::pagefile_ok(&c.pagefile_mode, c.pagefile_mb);
             }
             Some("battery") => {
                 let present = parts.next().unwrap_or("none").trim();
@@ -2146,10 +2159,10 @@ $vt = (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationF
     // batch WMI flag above disagreed transiently across reboots and its
     // MB was the running size, not the configured one. Unreadable keeps
     // the batch values as fallback, never a guess.
-    if let Some((mode, mb)) = pagefile_health_from_registry() {
+    if let Some((mode, mb)) = pagefile::pagefile_health_from_registry() {
         c.pagefile_mode = mode;
         c.pagefile_mb = mb;
-        c.pagefile_ok = pagefile_ok(&c.pagefile_mode, c.pagefile_mb);
+        c.pagefile_ok = pagefile::pagefile_ok(&c.pagefile_mode, c.pagefile_mb);
     }
     c.pagefile_pending = pagefile_pending();
     // Memory Integrity (HVCI): live state vs config from the same
@@ -2393,401 +2406,6 @@ pub fn power_row_state(
     RowState::HiddenS0
 }
 
-fn pagefile_ok(mode: &str, mb: u64) -> bool {
-    match mode {
-        // Windows manages it - fine
-        "auto" => true,
-        // a fixed file below 8GB is the classic stutter cause we diagnosed
-        "manual" => mb >= 8192,
-        _ => false,
-    }
-}
-
-/// One fixed drive's page file state, the way the Virtual Memory dialog
-/// shows it: system-managed, custom sizes, none, or an entry in a shape
-/// this app never writes (shown honestly as unknown, never guessed into
-/// another mode). The backend ships these machine keys; the UI translates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PagefileMode {
-    System,
-    Custom,
-    Off,
-    Unknown,
-}
-
-/// One row of the drive list: letter, free space, and current mode.
-/// Sizes ride along only for custom; free None means that drive's bound
-/// is unreadable (a custom write there refuses blind).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct PagefileDriveState {
-    pub drive: String,
-    pub free_mb: Option<u64>,
-    pub mode: PagefileMode,
-    pub min_mb: Option<u32>,
-    pub max_mb: Option<u32>,
-}
-
-/// Everything the Virtual Memory-style editor needs in one read:
-/// the global automatic flag plus one state per fixed drive, and whether
-/// a page file write is still waiting for a reboot (self-clearing: the
-/// uptime clock zeroes on reboot, no writes involved).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct PagefileSettings {
-    pub automatic: bool,
-    pub drives: Vec<PagefileDriveState>,
-    pub pending: bool,
-    /// installed RAM in MB (None = unreadable): feeds the "N GB
-    /// installed" strip and the recommendation below, never a gate
-    pub ram_total_mb: Option<u64>,
-    /// recommended custom sizes for the installed RAM (None when RAM is
-    /// unreadable): a starting point next to the inputs, not a gate -
-    /// the 8 GB warn floor still guards the write
-    pub recommended_min_mb: Option<u32>,
-    pub recommended_max_mb: Option<u32>,
-}
-
-/// The raw desired state Windows stores: the AutomaticManagedPagefile
-/// flag plus the PagingFiles multi-string. HKLM reads need no elevation.
-/// None = unreadable: the editor refuses rather than mirrors a guess.
-struct PagefileRaw {
-    automatic: bool,
-    entries: Vec<String>,
-}
-
-fn read_pagefile_raw() -> Option<PagefileRaw> {
-    // health stays silent on unreadable (it polls): the editor path
-    // below logs the stage instead, so one of the two always explains.
-    let (automatic, entries) = read_pagefile_flag_and_entries().ok()?;
-    Some(PagefileRaw { automatic, entries })
-}
-
-/// Health verdict from the SAME registry flag+entries the editor reads
-/// (single source): the old WMI flag disagreed transiently across
-/// reboots and reported running sizes instead of configured ones.
-/// Returns (mode, configured MB): automatic flag = auto; explicit
-/// custom sizes summed for the 8GB floor; system-managed entries read
-/// as auto (Windows chose the sizes); unparseable entries read as
-/// manual with unknown sizes (a broken config warns, never ok).
-/// None = unreadable (the caller keeps its own fallback, never a guess).
-fn pagefile_health_from_registry() -> Option<(String, u64)> {
-    let raw = read_pagefile_raw()?;
-    if raw.automatic {
-        return Some(("auto".into(), 0));
-    }
-    let drives = fixed_drives();
-    if drives.is_empty() {
-        return None;
-    }
-    let parsed: Vec<(PagefileMode, Option<u32>)> = drives
-        .iter()
-        .map(|d| {
-            let (mode, _, max) = parse_drive_mode(&raw.entries, d);
-            (mode, max)
-        })
-        .collect();
-    Some(pagefile_health_from_parts(&parsed))
-}
-
-/// Pure verdict over one parsed mode per fixed drive (testable without
-/// touching the registry): explicit custom sizes summed for the 8GB
-/// floor; system-managed entries read as auto (Windows chose the sizes);
-/// unparseable entries read as manual with unknown sizes (a broken
-/// config warns, never ok); no entries at all reads off.
-fn pagefile_health_from_parts(parsed: &[(PagefileMode, Option<u32>)]) -> (String, u64) {
-    let mut custom_mb: u64 = 0;
-    let mut any_entries = false;
-    let mut any_broken = false;
-    for (mode, max) in parsed {
-        match mode {
-            PagefileMode::Custom => {
-                custom_mb += max.unwrap_or(0) as u64;
-                any_entries = true;
-            }
-            PagefileMode::System => {
-                any_entries = true;
-            }
-            PagefileMode::Unknown => {
-                any_broken = true;
-            }
-            PagefileMode::Off => {}
-        }
-    }
-    if custom_mb > 0 {
-        ("manual".into(), custom_mb)
-    } else if any_broken {
-        ("manual".into(), 0)
-    } else if any_entries {
-        ("auto".into(), 0)
-    } else {
-        ("off".into(), 0)
-    }
-}
-
-/// Pending-reboot marker for the health card: the same settings-store
-/// marker the editor shows (single source; self-clears on reboot).
-pub(crate) fn pagefile_pending() -> bool {
-    super::settings::load()
-        .pending_restart
-        .as_ref()
-        .is_some_and(|p| {
-            p.tweak == super::tweaks::PAGEFILE_SETTINGS_ID
-                && restart_pending_visible(p.at_uptime_ms, boot_uptime_ms())
-        })
-}
-
-/// Which registry step refused the pagefile read (for the diagnostic
-/// log only: the UI still sees one PF_READ_FAILED, but the log names
-/// the stage so a failure on a user machine is diagnosable post-hoc).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PagefileReadStage {
-    RegistryOpen,
-    FlagValue,
-    Entries,
-}
-
-/// The flag plus the raw entries for the write side's verifier (tweaks):
-/// same read, no second opinion about where the state lives.
-pub(crate) fn read_pagefile_flag_and_entries() -> Result<(bool, Vec<String>), PagefileReadStage> {
-    use PagefileReadStage::*;
-    let hklm = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
-    let mem = hklm
-        .open_subkey(r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management")
-        .map_err(|_| RegistryOpen)?;
-    // A missing flag is not corruption: Windows itself defaults to
-    // automatic management when the value is absent (the dialog shows
-    // checked), so the read follows the OS instead of refusing. Any
-    // other read error still refuses - an unreadable flag is not an
-    // answer. Logged at info (a legitimate state), never warn.
-    let auto: bool = match mem.get_value::<u32, _>("AutomaticManagedPagefile") {
-        Ok(v) => v == 1,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            super::logging::info("pagefile flag missing, assuming automatic (Windows default)");
-            true
-        }
-        Err(_) => return Err(FlagValue),
-    };
-    let entries: Vec<String> = match mem.get_value("PagingFiles") {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(_) => return Err(Entries),
-    };
-    Ok((auto, entries))
-}
-
-/// Pure half of the per-drive read: first entry addressed to this drive
-/// wins (bare or 0 0 = system-managed, min/max = custom, anything else =
-/// unknown); a bare legacy `?:\pagefile.sys` marker with no drive of its
-/// own reads as system-managed; no entry at all = off. Other drives'
-/// entries are never interpreted here, only preserved on write.
-/// Strict like Windows on one point: an empty line ENDS the list (that is
-/// what "" means in a REG_MULTI_SZ), it is never skipped - a poisoned
-/// list reads as off, which is exactly what Windows activates.
-pub(crate) fn parse_drive_mode(
-    raw: &[String],
-    drive: &str,
-) -> (PagefileMode, Option<u32>, Option<u32>) {
-    let prefix = format!("{drive}\\").to_uppercase();
-    let mut marker = false;
-    for entry in raw {
-        if entry.trim().is_empty() {
-            return (PagefileMode::Off, None, None);
-        }
-        let mut parts = entry.split_whitespace();
-        let path = parts.next().unwrap_or("");
-        if path == r"?:\pagefile.sys" && parts.next().is_none() {
-            marker = true;
-            continue;
-        }
-        if !path.to_uppercase().starts_with(&prefix) {
-            continue;
-        }
-        let rest: Vec<&str> = parts.collect();
-        match rest.as_slice() {
-            [] => return (PagefileMode::System, None, None),
-            [a, b] => match (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
-                (Ok(0), Ok(0)) => return (PagefileMode::System, None, None),
-                (Ok(mn), Ok(mx)) => return (PagefileMode::Custom, Some(mn), Some(mx)),
-                _ => return (PagefileMode::Unknown, None, None),
-            },
-            _ => return (PagefileMode::Unknown, None, None),
-        }
-    }
-    if marker {
-        return (PagefileMode::System, None, None);
-    }
-    (PagefileMode::Off, None, None)
-}
-
-/// Fixed local drives only (the dialog never offers removable, optical,
-/// or network volumes): GetLogicalDrives bitmask filtered by
-/// GetDriveTypeW == DRIVE_FIXED. Read-only, no spawn.
-#[cfg(windows)]
-pub fn fixed_drives() -> Vec<String> {
-    use std::os::windows::ffi::OsStrExt;
-    let mut drives = Vec::new();
-    // SAFETY: no preconditions.
-    let mask = unsafe { GetLogicalDrives() };
-    for i in 0..26 {
-        if mask & (1 << i) == 0 {
-            continue;
-        }
-        let letter = (b'A' + i) as char;
-        let root = format!("{letter}:\\");
-        let wide: Vec<u16> = std::ffi::OsStr::new(&root)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        // SAFETY: pointer to a live nul-terminated buffer.
-        if unsafe { GetDriveTypeW(wide.as_ptr()) } == DRIVE_FIXED {
-            drives.push(format!("{letter}:"));
-        }
-    }
-    drives
-}
-
-#[cfg(not(windows))]
-pub fn fixed_drives() -> Vec<String> {
-    Vec::new()
-}
-
-#[cfg(windows)]
-const DRIVE_FIXED: u32 = 3;
-
-/// The editor's single read: global flag plus one live state per fixed
-/// drive. Unreadable registry or zero fixed drives refuses with a machine
-/// key (the UI translates); per-drive free space may still be None, which
-/// only gates custom writes on that drive.
-pub fn pagefile_settings() -> Result<PagefileSettings, String> {
-    let raw = match read_pagefile_flag_and_entries() {
-        Ok((automatic, entries)) => PagefileRaw { automatic, entries },
-        // diagnostic only (the UI keeps one PF_READ_FAILED): without the
-        // stage, a failure on a user machine is indistinguishable noise.
-        Err(stage) => {
-            super::logging::warn(&format!("pagefile read failed at {stage:?}"));
-            return Err("PF_READ_FAILED".into());
-        }
-    };
-    let drives = fixed_drives();
-    if drives.is_empty() {
-        super::logging::warn("pagefile read: no fixed drives listed");
-        return Err("PF_READ_FAILED".into());
-    }
-    let states = drives
-        .iter()
-        .map(|drive| {
-            let (mode, min_mb, max_mb) = parse_drive_mode(&raw.entries, drive);
-            PagefileDriveState {
-                drive: drive.clone(),
-                free_mb: drive_free_mb_for(drive),
-                mode,
-                min_mb,
-                max_mb,
-            }
-        })
-        .collect();
-    let pending = pagefile_pending();
-    let ram_mb = ram_total_mb();
-    let (rec_min, rec_max) = ram_mb.and_then(recommended_pagefile_mb).unzip();
-    Ok(PagefileSettings {
-        automatic: raw.automatic,
-        drives: states,
-        pending,
-        ram_total_mb: ram_mb,
-        recommended_min_mb: rec_min,
-        recommended_max_mb: rec_max,
-    })
-}
-
-/// Free megabytes on one drive (GetDiskFreeSpaceExW, read-only,
-/// no spawn): the dialog's own upper bound ("Space available" is the
-/// TOTAL free number, quota-independent: Raymond Chen's documented
-/// gotcha is that the caller-available figure subtracts quotas, so we
-/// read the third out-param like the dialog does). None = unreadable (a
-/// custom write on that drive refuses blind). A malformed drive id reads
-/// unreadable, never as another drive's space.
-#[cfg(windows)]
-pub fn drive_free_mb_for(drive: &str) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    let drive = drive.to_uppercase();
-    let letter = drive.as_bytes().first()?;
-    if drive.len() != 2 || !letter.is_ascii_alphabetic() || !drive.ends_with(':') {
-        return None;
-    }
-    let path: Vec<u16> = std::ffi::OsStr::new(&format!("{drive}\\"))
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let mut total_free: u64 = 0;
-    // SAFETY: pointer to a stack u64, written once on success.
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            path.as_ptr(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &mut total_free,
-        )
-    };
-    if ok == 0 {
-        return None;
-    }
-    Some(total_free / 1_048_576)
-}
-
-#[cfg(not(windows))]
-pub fn drive_free_mb_for(_drive: &str) -> Option<u64> {
-    None
-}
-
-/// Installed RAM in MB (GlobalMemoryStatusExW, read-only, no spawn):
-/// feeds the recommendation below. None = unreadable, never zero
-/// masquerading as a 0 MB machine.
-#[cfg(windows)]
-pub fn ram_total_mb() -> Option<u64> {
-    // SAFETY: dwLength set, stack struct, written once on success.
-    unsafe {
-        let mut mem = MemoryStatusEx {
-            dw_length: 64,
-            dw_memory_load: 0,
-            ull_total_phys: 0,
-            ull_avail_phys: 0,
-            ull_total_page_file: 0,
-            ull_avail_page_file: 0,
-            ull_total_virtual: 0,
-            ull_avail_virtual: 0,
-            ull_avail_extended_virtual: 0,
-        };
-        if GlobalMemoryStatusExW(&mut mem) == 0 {
-            return None;
-        }
-        if mem.ull_total_phys == 0 {
-            return None;
-        }
-        Some(mem.ull_total_phys / 1_048_576)
-    }
-}
-
-#[cfg(not(windows))]
-pub fn ram_total_mb() -> Option<u64> {
-    None
-}
-
-/// Recommended custom page file sizes for installed RAM: half of RAM
-/// initial, one-and-a-half maximum (32 GB installs read 16,384–49,152).
-/// Pure starting point for the inputs, never a gate. None on unknown
-/// RAM instead of recommending for a machine that reported nothing.
-pub fn recommended_pagefile_mb(ram_mb: u64) -> Option<(u32, u32)> {
-    if ram_mb == 0 {
-        return None;
-    }
-    let min = ram_mb / 2;
-    let max = ram_mb.saturating_mul(3) / 2;
-    Some((
-        min.min(u32::MAX as u64) as u32,
-        max.min(u32::MAX as u64) as u32,
-    ))
-}
-
 /// Does this machine's clock run 12-hour? Read from the OS time format
 /// itself (HKCU Control Panel International), never guessed from the
 /// app language: an Arabic UI on a 24-hour machine must read 24-hour.
@@ -2842,39 +2460,6 @@ fn s_time_format_is_12h(fmt: &str) -> bool {
         return false;
     }
     bare.contains('h')
-}
-
-#[cfg(windows)]
-#[repr(C)]
-/// Mirrors the Win32 MEMORYSTATUSEX layout (renamed for Rust naming rules).
-struct MemoryStatusEx {
-    dw_length: u32,
-    dw_memory_load: u32,
-    ull_total_phys: u64,
-    ull_avail_phys: u64,
-    ull_total_page_file: u64,
-    ull_avail_page_file: u64,
-    ull_total_virtual: u64,
-    ull_avail_virtual: u64,
-    ull_avail_extended_virtual: u64,
-}
-
-#[cfg(windows)]
-#[link(name = "kernel32")]
-extern "system" {
-    fn GetDiskFreeSpaceExW(
-        dir: *const u16,
-        free_to_caller: *mut u64,
-        total: *mut u64,
-        total_free: *mut u64,
-    ) -> i32;
-    // kernel32 exports this one undecorated (no W suffix in the SDK
-    // import lib or the DLL itself), so the Rust name keeps the W
-    // convention while the link name matches the real export.
-    #[link_name = "GlobalMemoryStatusEx"]
-    fn GlobalMemoryStatusExW(mem: *mut MemoryStatusEx) -> i32;
-    fn GetLogicalDrives() -> u32;
-    fn GetDriveTypeW(root: *const u16) -> u32;
 }
 
 /// Milliseconds since boot (GetTickCount64, no spawn): the pending-restart
@@ -3314,7 +2899,7 @@ pub fn query_tweak_states() -> TweakStates {
 }
 
 /// Open a Windows settings panel - strictly whitelisted, never a free string.
-pub fn open_windows_panel(panel: &str) -> Result<(), String> {
+pub fn open_windows_panel(panel: &str) -> Result<(), AppError> {
     // control.exe only opens .cpl APPLETS - a standalone exe handed to it
     // fails silently (this exact bug: the Pagefile button launched
     // control.exe with a non-applet and nothing appeared). Each arm
@@ -3384,1104 +2969,4 @@ pub fn open_windows_panel(panel: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The cleanup EMPTIES the temp folder, so the folder the engine
-    /// resolves must be the one Windows reports for this user. The kernel
-    /// answer and the environment answer must name one folder: a mismatch
-    /// would mean the cleanup empties a different folder than the one the
-    /// app measured.
-    #[test]
-    #[cfg(windows)]
-    fn the_kernel_temp_dir_names_the_same_folder_as_the_environment() {
-        let from_kernel = user_temp_dir().expect("the temp dir must resolve");
-        assert!(from_kernel.is_absolute(), "the temp dir must be absolute");
-        assert!(from_kernel.is_dir(), "the temp dir must exist");
-        if let Some(env) = std::env::var_os("TEMP") {
-            assert_eq!(
-                from_kernel,
-                std::path::PathBuf::from(env),
-                "the kernel and the environment must name one folder"
-            );
-        }
-    }
-
-    /// The thumbnail cache lives under LocalAppData: the engine resolves
-    /// that folder from the kernel, so it must be the real one.
-    #[test]
-    #[cfg(windows)]
-    fn the_kernel_local_app_data_resolves_to_the_real_folder() {
-        let dir = local_app_data_dir().expect("LocalAppData must resolve");
-        assert!(dir.is_absolute(), "LocalAppData must be absolute");
-        assert!(dir.is_dir(), "LocalAppData must exist");
-        // the canonical shape: <profile>\AppData\Local
-        assert!(
-            dir.ends_with("AppData\\Local") || dir.ends_with("AppData/Local"),
-            "unexpected LocalAppData shape: {}",
-            dir.display()
-        );
-    }
-
-    /// The app runs in the user's own session, never in session 0 (the
-    /// services session): the kill path refuses session 0, so the app
-    /// itself must not be there.
-    #[test]
-    #[cfg(windows)]
-    fn our_own_session_is_never_the_services_session() {
-        let session = process_session_id(std::process::id()).expect("our own session reads");
-        assert_ne!(session, 0, "the app never runs in session 0");
-    }
-
-    #[test]
-    fn shared_webview_runtime_is_hidden_in_any_case() {
-        assert!(is_shared_webview_runtime("msedgewebview2.exe"));
-        assert!(is_shared_webview_runtime("MSEDGEWEBVIEW2.EXE"));
-        assert!(is_shared_webview_runtime("MsEdgeWebView2.Exe"));
-        assert!(is_shared_webview_runtime("msedgewebview2"));
-        assert!(!is_shared_webview_runtime("msedgewebview2helper.exe"));
-        assert!(!is_shared_webview_runtime("chrome.exe"));
-    }
-
-    #[test]
-    fn recommended_pagefile_is_half_to_one_and_a_half_ram() {
-        // the worked example behind the UI line (32 GB installs read
-        // 16,384–49,152 MB next to the inputs)
-        assert_eq!(recommended_pagefile_mb(32768), Some((16384, 49152)));
-        assert_eq!(recommended_pagefile_mb(16384), Some((8192, 24576)));
-        assert_eq!(recommended_pagefile_mb(8192), Some((4096, 12288)));
-        // unknown RAM recommends nothing, never zeros
-        assert_eq!(recommended_pagefile_mb(0), None);
-        // saturating, never wrapping, on absurd inputs
-        let (mn, mx) = recommended_pagefile_mb(u64::MAX).unwrap();
-        assert!(mx >= mn);
-    }
-
-    #[test]
-    fn s_time_format_reads_12h_only_from_live_markers() {
-        // the dev machine's own shape plus the stock variants
-        assert!(s_time_format_is_12h("h:mm:ss tt"));
-        assert!(s_time_format_is_12h("h:mm tt"));
-        assert!(s_time_format_is_12h("hh:mm tt"));
-        assert!(!s_time_format_is_12h("HH:mm:ss"));
-        assert!(!s_time_format_is_12h("H:mm"));
-        assert!(!s_time_format_is_12h("HH:mm"));
-        // quoted literals never decide, however shouty
-        assert!(s_time_format_is_12h("h:mm 'H'"));
-        assert!(!s_time_format_is_12h("'h' HH:mm"));
-        // escaped quote stays inside its literal: the H:mm rides along
-        assert!(!s_time_format_is_12h("'don''t' H:mm"));
-        // empty or marker-less reads 24-hour (today's behavior exactly)
-        assert!(!s_time_format_is_12h(""));
-        assert!(!s_time_format_is_12h("mm:ss tt"));
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn primary_monitor_reports_a_live_dpi() {
-        // the dev machine has a real display: the call must succeed with
-        // a positive DPI (headless CI has no monitor, hence windows-only)
-        let dpi = primary_monitor_dpi().expect("primary monitor answers on this machine");
-        assert!(dpi > 0);
-    }
-
-    #[test]
-    fn disk_free_blank_reads_unknown_but_zero_is_a_full_disk() {
-        // a present zero is real (a full disk reports 0 free, not unknown)
-        assert_eq!(parse_optional_gb(Some("286")), Some(286.0));
-        assert_eq!(parse_optional_gb(Some("0")), Some(0.0));
-        assert_eq!(parse_optional_gb(Some("")), None);
-        assert_eq!(parse_optional_gb(None), None);
-        assert_eq!(parse_optional_gb(Some("plenty")), None);
-    }
-
-    #[test]
-    fn memory_type_names_cover_common_modules() {
-        // live-proven DDR3 on the dev machine, plus the modern standards
-        assert_eq!(memory_type_name(24), Some("DDR3"));
-        assert_eq!(memory_type_name(26), Some("DDR4"));
-        assert_eq!(memory_type_name(34), Some("DDR5"));
-        assert_eq!(memory_type_name(31), Some("LPDDR4"));
-        // unknown codes read as unknown, never a guessed generation
-        assert_eq!(memory_type_name(0), None);
-        assert_eq!(memory_type_name(99), None);
-    }
-
-    #[test]
-    fn os_release_prefers_marketing_name() {
-        // DisplayVersion comes from the real registry here: either way the
-        // result is never blank and never invented
-        let named = os_release_name("22631");
-        assert!(!named.is_empty());
-        assert!(named.contains("build") || named.chars().any(|c| c == 'H'));
-    }
-
-    #[test]
-    fn os_display_name_repairs_stale_win10_caption() {
-        // the upgraded-box case from a real log: ProductName still says 10
-        // while the build is 11-only - the edition tail survives the repair
-        assert_eq!(
-            os_display_name("Microsoft Windows 10 Pro", "26200"),
-            "Windows 11 Pro"
-        );
-        assert_eq!(
-            os_display_name("Windows 10 Enterprise", "26100"),
-            "Windows 11 Enterprise"
-        );
-        // already-11 and genuine-10 names pass through untouched
-        assert_eq!(
-            os_display_name("Microsoft Windows 11 Pro", "22631"),
-            "Microsoft Windows 11 Pro"
-        );
-        assert_eq!(
-            os_display_name("Microsoft Windows 10 Pro", "19045"),
-            "Microsoft Windows 10 Pro"
-        );
-        // empty and unparsable inputs never invent a name
-        assert_eq!(os_display_name("", "26200"), "");
-        assert_eq!(
-            os_display_name("Microsoft Windows 10 Pro", "not-a-build"),
-            "Microsoft Windows 10 Pro"
-        );
-    }
-
-    #[test]
-    fn directx_level_is_one_of_two() {
-        assert!(matches!(directx_level(), "DirectX 12" | "DirectX 11"));
-    }
-
-    #[test]
-    fn disk_inventory_parses_known_and_unknown_free_space() {
-        let disks = parse_disk_inventory(
-            "disk|NVMe Drive|SSD|NVMe|500|286\ndisk|Offline|Unspecified|SATA|100|\nnoise|ignored",
-        );
-        assert_eq!(disks.len(), 2);
-        assert_eq!(disks[0].name, "NVMe Drive");
-        assert_eq!(disks[0].free_gb, Some(286.0));
-        assert_eq!(disks[1].free_gb, None);
-    }
-
-    #[test]
-    fn singleflight_shares_result_and_allows_retry_after_failure() {
-        use std::sync::atomic::AtomicUsize;
-        use std::sync::mpsc;
-
-        let flight = Arc::new(SingleFlight::<u32>::new());
-        let query_count = Arc::new(AtomicUsize::new(0));
-        let (started_tx, started_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel();
-
-        let leader_flight = Arc::clone(&flight);
-        let leader_count = Arc::clone(&query_count);
-        let leader = std::thread::spawn(move || {
-            leader_flight.run(|| {
-                leader_count.fetch_add(1, Ordering::Relaxed);
-                started_tx.send(()).unwrap();
-                release_rx.recv().unwrap();
-                Err("inventory failed".into())
-            })
-        });
-        started_rx.recv().unwrap();
-
-        let follower_flight = Arc::clone(&flight);
-        let follower_count = Arc::clone(&query_count);
-        let follower = std::thread::spawn(move || {
-            follower_flight.run(|| {
-                follower_count.fetch_add(1, Ordering::Relaxed);
-                Ok(99)
-            })
-        });
-        let active = flight
-            .current
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .as_ref()
-            .cloned()
-            .expect("leader flight must remain active");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while active.waiters.load(Ordering::Relaxed) == 0 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "follower did not join"
-            );
-            std::thread::yield_now();
-        }
-        release_tx.send(()).unwrap();
-
-        let leader = leader.join().unwrap();
-        let follower = follower.join().unwrap();
-        assert_eq!(leader.id, follower.id);
-        assert!(!leader.shared);
-        assert!(follower.shared);
-        assert_eq!(leader.result, Err("inventory failed".into()));
-        assert_eq!(follower.result, Err("inventory failed".into()));
-        assert_eq!(query_count.load(Ordering::Relaxed), 1);
-
-        let retry = flight.run(|| {
-            query_count.fetch_add(1, Ordering::Relaxed);
-            Ok(7)
-        });
-        assert_eq!(retry.result, Ok(7));
-        assert_eq!(query_count.load(Ordering::Relaxed), 2);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn live_system_info_shapes() {
-        let info = query_system_info().expect("core system inventory must succeed on Windows");
-        assert!(!info.cpu.name.is_empty());
-        assert!(info.ram.total_gb > 0.0);
-        assert_eq!(info.ram_gb, info.ram.total_gb);
-        assert!(info.disks.is_empty());
-        assert!(matches!(
-            info.system.directx.as_str(),
-            "DirectX 12" | "DirectX 11"
-        ));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "requires live Windows storage providers"]
-    fn live_system_disk_inventory_returns_rows() {
-        let disks = query_system_disks().expect("disk inventory must succeed on Windows");
-        assert!(!disks.is_empty());
-        assert!(disks.iter().all(|disk| !disk.name.is_empty()));
-    }
-
-    #[test]
-    fn classify_process_fails_safe_toward_system() {
-        let win = r"C:\Windows";
-        // services and OS-owned paths: leave running
-        assert_eq!(classify_process(Some(0), None, win), "system");
-        assert_eq!(
-            classify_process(Some(1), Some(r"C:\Windows\System32\dwm.exe"), win),
-            "system"
-        );
-        // case-insensitive drive prefix
-        assert_eq!(
-            classify_process(Some(1), Some(r"c:\windows\explorer.exe"), win),
-            "system"
-        );
-        // a path that merely STARTS with the windir text is not inside it
-        assert_eq!(
-            classify_process(Some(1), Some(r"C:\Windows.old\explorer.exe"), win),
-            "app"
-        );
-        assert_eq!(
-            classify_process(Some(1), Some(r"C:\WindowsApps\app.exe"), win),
-            "app"
-        );
-        assert_eq!(
-            classify_process(
-                Some(1),
-                Some(r"C:\Windows\System32\cmd.exe"),
-                r"C:\Windows\"
-            ),
-            "system"
-        );
-        // protected processes hide their path: unknown reads as system,
-        // never a close suggestion
-        assert_eq!(classify_process(Some(1), None, win), "system");
-        assert_eq!(classify_process(Some(1), Some(""), win), "system");
-        assert_eq!(classify_process(None, None, win), "system");
-        // only a known non-system path earns the app label
-        assert_eq!(
-            classify_process(
-                Some(1),
-                Some(r"C:\Program Files\BraveSoftware\brave.exe"),
-                win
-            ),
-            "app"
-        );
-        assert_eq!(
-            classify_process(None, Some(r"D:\games\game.exe"), win),
-            "app"
-        );
-    }
-
-    fn grouped_row(name: &str, pid: u32, ram: f64, kind: &str) -> (TopProcess, Option<String>) {
-        (
-            TopProcess {
-                name: name.into(),
-                pid,
-                pids: vec![pid],
-                ram_mb: ram,
-                kind: kind.into(),
-                display_key: None,
-                display_name: name.into(),
-            },
-            None,
-        )
-    }
-
-    #[test]
-    fn group_by_exe_sums_one_program_into_one_row() {
-        let rows = vec![
-            grouped_row("brave", 10, 100.0, "app"),
-            grouped_row("BRAVE", 11, 640.0, "app"),
-            grouped_row("chrome", 20, 50.0, "app"),
-        ];
-        let mut out = group_by_exe(rows);
-        out.sort_by(|a, b| a.0.name.cmp(&b.0.name));
-        assert_eq!(out.len(), 2);
-        let brave = &out[0].0;
-        // sums, biggest member lends pid and face, its PID rides first
-        assert!((brave.ram_mb - 740.0).abs() < 1e-9);
-        assert_eq!(brave.pid, 11);
-        assert_eq!(brave.pids, vec![11, 10]);
-        assert_eq!(brave.kind, "app");
-        assert_eq!(out[1].0.pids, vec![20]);
-    }
-
-    #[test]
-    fn group_kind_fails_safe_on_any_system_member() {
-        let rows = vec![
-            grouped_row("svchost", 30, 10.0, "system"),
-            grouped_row("svchost", 31, 20.0, "app"),
-        ];
-        let out = group_by_exe(rows);
-        assert_eq!(out.len(), 1);
-        // a shared worker pool is never a close suggestion
-        assert_eq!(out[0].0.kind, "system");
-        assert_eq!(out[0].0.pids.len(), 2);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn native_snapshot_lists_the_test_itself() {
-        // the enumerator must see its own process with identity intact
-        // (name non-empty, memory positive, session known)
-        let me = std::process::id();
-        let hit = native_snapshot()
-            .expect("snapshot runs on this machine")
-            .into_iter()
-            .find(|r| r.pid == me)
-            .expect("own PID enumerated");
-        assert!(!hit.name.is_empty());
-        assert!(hit.ram_mb > 0.0);
-        assert!(hit.session.is_some());
-    }
-
-    #[test]
-    fn rank_groups_holds_ram_order_and_bounds() {
-        // the order is memory, and only memory: a level holds still,
-        // a delta would reshuffle every poll
-        let rows = vec![
-            grouped_row("light", 1, 10.0, "app"),
-            grouped_row("heavy", 2, 900.0, "app"),
-            grouped_row("mid", 3, 100.0, "app"),
-        ];
-        let out = rank_groups(rows);
-        assert_eq!(out[0].0.name, "heavy");
-        assert_eq!(out[1].0.name, "mid");
-        assert_eq!(out[2].0.name, "light");
-    }
-
-    #[test]
-    fn rank_groups_bounds_the_list() {
-        let rows: Vec<(TopProcess, Option<String>)> = (0..40)
-            .map(|i| {
-                (
-                    TopProcess {
-                        name: format!("p{i}"),
-                        pid: i + 1,
-                        pids: vec![i + 1],
-                        ram_mb: i as f64,
-                        kind: "app".into(),
-                        display_key: None,
-                        display_name: format!("p{i}"),
-                    },
-                    None,
-                )
-            })
-            .collect();
-        let out = rank_groups(rows);
-        assert_eq!(out.len(), MAX_TOP_ROWS);
-        // the bound keeps the biggest, never the first arrivals
-        assert_eq!(out[0].0.name, "p39");
-    }
-
-    #[test]
-    fn system_exe_paths_come_from_the_os_itself() {
-        // absolute, kernel-resolved, never through any search order
-        let p = system32_exe("powercfg.exe");
-        assert_eq!(p.file_name().and_then(|s| s.to_str()), Some("powercfg.exe"));
-        let parent = p.parent().expect("system tool has a parent dir");
-        assert_eq!(
-            parent
-                .file_name()
-                .and_then(|s| s.to_str())
-                .map(|s| s.to_ascii_lowercase()),
-            Some("system32".to_string())
-        );
-        assert!(windows_dir().is_absolute());
-    }
-
-    #[test]
-    fn ps_timeout_maps_to_machine_key() {
-        assert_eq!(
-            map_ps_timeout("powershell timed out".into()),
-            POWERSHELL_TIMEOUT
-        );
-        assert_eq!(
-            map_ps_timeout("powershell spawn failed: boom".into()),
-            "powershell spawn failed: boom"
-        );
-    }
-
-    #[test]
-    fn inventory_errors_use_localizable_keys_except_timeouts() {
-        assert_eq!(
-            map_inventory_error("powershell timed out".into(), SYSTEM_DISKS_FAILED),
-            POWERSHELL_TIMEOUT
-        );
-        assert_eq!(
-            map_inventory_error("powershell exited nonzero".into(), SYSTEM_DISKS_FAILED),
-            SYSTEM_DISKS_FAILED
-        );
-    }
-
-    #[test]
-    fn powershell_probe_matches_availability() {
-        // the probe itself runs on this machine - availability is whatever it
-        // says, and the cached flag must agree with a fresh probe result.
-        // (On dev machines PS exists; the point is the two paths agree.)
-        assert_eq!(powershell_available(), probe_powershell());
-    }
-
-    #[test]
-    fn live_resolver_stays_consistent() {
-        // runs everywhere (CI included): with no GameLoop installed the
-        // resolver returns nothing without touching anything scary; on a
-        // real install every resolved path exists and is unique. Either
-        // way the all-or-nothing row contract below holds.
-        let paths = gameloop_exe_paths();
-        for p in &paths {
-            assert!(p.is_file(), "resolved non-file: {}", p.display());
-        }
-        let mut seen = Vec::new();
-        for p in &paths {
-            let n = p.to_string_lossy().to_lowercase();
-            assert!(!seen.contains(&n), "duplicate resolved exe");
-            seen.push(n);
-        }
-        // on a v7 machine the new home resolves (live-proven 7.0.19.05)
-        let reg = super::super::emulator::read_snapshot();
-        if reg.v7_install.is_some() {
-            assert!(
-                !paths.is_empty(),
-                "v7 installed but no renderer exe resolved"
-            );
-        }
-    }
-
-    #[test]
-    fn unknown_panel_refused_without_spawning() {
-        // the whitelist rejects before any process spawns - safe to assert
-        // in CI (no window ever opens). Case-sensitive: no fuzzy match.
-        assert!(open_windows_panel("nope").is_err());
-        assert!(open_windows_panel("").is_err());
-        assert!(open_windows_panel("System").is_err());
-        assert!(open_windows_panel("powercfg.cpl").is_err());
-    }
-
-    #[test]
-    fn power_name_extracted() {
-        assert_eq!(
-            extract_power_name(
-                "Power Scheme GUID: e72c17b6-94d2-4509-adfc-8f2302229d1a  (High performance)"
-            ),
-            "High performance"
-        );
-        // a plan name that itself contains parentheses keeps its full name
-        assert_eq!(
-            extract_power_name(
-                "Power Scheme GUID: e72c17b6-94d2-4509-adfc-8f2302229d1a  (My Plan (Gaming))"
-            ),
-            "My Plan (Gaming)"
-        );
-        assert_eq!(
-            extract_power_name("Power Scheme GUID: e72c17b6-94d2-4509-adfc-8f2302229d1a  (Work)"),
-            "Work"
-        );
-        assert_eq!(extract_power_name("garbage"), "Unknown");
-    }
-
-    #[test]
-    fn power_guid_extracted() {
-        assert_eq!(
-            extract_power_guid(
-                "Power Scheme GUID: e72c17b6-94d2-4509-adfc-8f2302229d1a  (High performance)"
-            ),
-            "e72c17b6-94d2-4509-adfc-8f2302229d1a"
-        );
-        // Arabic Windows: same GUID, translated name - GUID must still parse
-        assert_eq!(
-            extract_power_guid(
-                "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (أقصى أداء)"
-            ),
-            "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
-        );
-        assert_eq!(extract_power_guid("garbage"), "");
-    }
-
-    #[test]
-    fn performance_plan_detected() {
-        // by display name (English)
-        assert!(is_performance_plan("High performance", ""));
-        assert!(is_performance_plan("Ultimate Performance", ""));
-        assert!(!is_performance_plan("Power saver", ""));
-        assert!(!is_performance_plan("Balanced", ""));
-        // by GUID - locale-independent truth (Arabic Windows shows the
-        // translated name; the GUID is what must match)
-        assert!(is_performance_plan(
-            "أقصى أداء",
-            POWER_GUID_HIGH_PERFORMANCE
-        ));
-        assert!(is_performance_plan(
-            "whatever",
-            POWER_GUID_ULTIMATE_PERFORMANCE
-        ));
-        assert!(!is_performance_plan(
-            "",
-            "381b4226-f694-41f0-9685-ff5bb260df2e"
-        )); // Balanced GUID
-            // by Arabic display name (custom OEM schemes carry unknown GUIDs)
-        assert!(is_performance_plan("أقصى أداء", ""));
-        assert!(is_performance_plan("الأداء العالي", ""));
-        assert!(!is_performance_plan("موفر الطاقة", "")); // Power saver (Arabic)
-        assert!(!is_performance_plan("متوازن", "")); // Balanced (Arabic)
-    }
-
-    #[test]
-    fn ultimate_guid_is_microsofts_documented_one() {
-        // a transposed variant lived here and could never match, so
-        // Ultimate machines fell through to name matching (and Arabic
-        // Ultimates to a false warn). Pinned against the documented
-        // duplicatescheme GUID.
-        assert_eq!(
-            POWER_GUID_ULTIMATE_PERFORMANCE,
-            "e9a42b02-d5df-448d-aa00-03f14749eb61"
-        );
-        assert!(is_performance_plan("", POWER_GUID_ULTIMATE_PERFORMANCE));
-    }
-
-    #[test]
-    fn s0_detected_only_in_the_available_section() {
-        // the dev box shape: S3 machine whose UNAVAILABLE list still names
-        // S0 - a naive substring would hide the row on a working machine
-        let s3 = "The following sleep states are available on this system:\n    Standby (S3)\n    Hibernate\n\nThe following sleep states are not available on this system:\n    Standby (S0 Low Power Idle)\n\tThe system firmware does not support this standby state.\n";
-        assert!(!s0_available_in(s3));
-        let s0 = "The following sleep states are available on this system:\n    Standby (S0 Low Power Idle) Network Connected\n    Hibernate\n\nThe following sleep states are not available on this system:\n    Standby (S3)\n\tThe system firmware does not support this standby state.\n";
-        assert!(s0_available_in(s0));
-        assert!(!s0_available_in("garbage"));
-        assert!(!s0_available_in(""));
-        // non-English output with no marker: S0 may sit in the unavailable
-        // section in another language - unknown means NOT S0 (show the row)
-        assert!(!s0_available_in("Standby (S0 Low Power Idle)"));
-    }
-
-    #[test]
-    fn hvci_state_shapes() {
-        // the row and the card paint the REQUEST (second element = off
-        // requested), live feeds pending only. Off requested: recommended.
-        assert_eq!(
-            hvci_state(None, None, false, Some(26200)),
-            (RowState::On, true, false)
-        );
-        assert_eq!(
-            hvci_state(Some(0), Some(0), false, Some(22631)),
-            (RowState::On, true, false)
-        );
-        // on requested: game-costly, the card warns
-        assert_eq!(
-            hvci_state(Some(1), Some(1), false, Some(26200)),
-            (RowState::Off, false, false)
-        );
-        // flipped, reboot pending: request says on, live still off. The
-        // row holds the request (never bounces back by itself).
-        assert_eq!(
-            hvci_state(Some(1), Some(0), false, Some(26200)),
-            (RowState::Off, false, true)
-        );
-        // locked: greyed either way, truth still reported
-        assert_eq!(
-            hvci_state(Some(1), Some(1), true, Some(26200)),
-            (RowState::LockedPolicy, false, false)
-        );
-        assert_eq!(
-            hvci_state(Some(0), Some(0), true, Some(26200)),
-            (RowState::LockedPolicy, true, false)
-        );
-        // pre-1803: hidden, never a dead row
-        assert_eq!(
-            hvci_state(None, None, false, Some(15063)),
-            (RowState::HiddenOldBuild, true, false)
-        );
-        // unreadable build fails open (shows)
-        assert_eq!(
-            hvci_state(None, None, false, None),
-            (RowState::On, true, false)
-        );
-    }
-
-    #[test]
-    fn power_row_state_matrix() {
-        let high = POWER_GUID_HIGH_PERFORMANCE.to_string();
-        let balanced = POWER_GUID_BALANCED.to_string();
-        let pair = |g: &str, n: &str| (g.to_string(), n.to_string());
-        let list = vec![pair(&balanced, "Balanced"), pair(&high, "High performance")];
-        // on High Performance (built-in or custom duplicate by name)
-        assert_eq!(
-            power_row_state(&high, "High performance", &list, false),
-            RowState::On
-        );
-        assert_eq!(
-            power_row_state(
-                "e72c17b6-94d2-4509-adfc-8f2302229d1a",
-                "High performance",
-                &list,
-                false
-            ),
-            RowState::On
-        );
-        // Ultimate active (GUID or duplicate by name): hide, nothing above it
-        assert_eq!(
-            power_row_state(
-                POWER_GUID_ULTIMATE_PERFORMANCE,
-                "Ultimate Performance",
-                &list,
-                false
-            ),
-            RowState::HiddenUltimate
-        );
-        assert_eq!(
-            power_row_state(
-                "223d3f55-7a5e-4b4f-9518-861f628282ba",
-                "Ultimate Performance",
-                &list,
-                false
-            ),
-            RowState::HiddenUltimate
-        );
-        // Balanced, performance present or restorable: plain toggle
-        assert_eq!(
-            power_row_state(&balanced, "Balanced", &list, false),
-            RowState::Off
-        );
-        assert_eq!(
-            power_row_state(&balanced, "Balanced", &[pair(&balanced, "Balanced")], false),
-            RowState::Off
-        );
-        // Balanced-only on S0 firmware: hide, forcing fights the design
-        assert_eq!(
-            power_row_state(
-                &balanced,
-                "Balanced",
-                std::slice::from_ref(&pair(&balanced, "Balanced")),
-                true
-            ),
-            RowState::HiddenS0
-        );
-    }
-
-    #[test]
-    fn pagefile_drive_modes_parsed_like_the_dialog() {
-        use super::PagefileMode;
-        let sys = PagefileMode::System;
-        let off = PagefileMode::Off;
-        let unknown = PagefileMode::Unknown;
-        // bare and 0 0 both mean system-managed on that drive
-        assert_eq!(
-            parse_drive_mode(&["C:\\pagefile.sys".into()], "C:"),
-            (PagefileMode::System, None, None)
-        );
-        assert_eq!(
-            parse_drive_mode(&["C:\\pagefile.sys 0 0".into()], "C:"),
-            (sys, None, None)
-        );
-        // custom sizes ride along
-        assert_eq!(
-            parse_drive_mode(&["C:\\pagefile.sys 1024 4096".into()], "C:"),
-            (PagefileMode::Custom, Some(1024), Some(4096))
-        );
-        // other drives never decide this one; missing = off
-        assert_eq!(
-            parse_drive_mode(&["D:\\pagefile.sys 512 1024".into()], "C:"),
-            (off, None, None)
-        );
-        assert_eq!(parse_drive_mode(&[], "C:"), (off, None, None));
-        // the legacy no-drive marker reads as system-managed
-        assert_eq!(
-            parse_drive_mode(&[r"?:\pagefile.sys".into()], "C:"),
-            (sys, None, None)
-        );
-        // an explicit entry beats the marker
-        assert_eq!(
-            parse_drive_mode(
-                &[
-                    r"?:\pagefile.sys".into(),
-                    "C:\\pagefile.sys 512 2048".into()
-                ],
-                "C:"
-            ),
-            (PagefileMode::Custom, Some(512), Some(2048))
-        );
-        // malformed shapes are unknown, never guessed into another mode
-        assert_eq!(
-            parse_drive_mode(&["C:\\pagefile.sys 1024".into()], "C:"),
-            (unknown, None, None)
-        );
-        assert_eq!(
-            parse_drive_mode(&["C:\\pagefile.sys a b".into()], "C:"),
-            (unknown, None, None)
-        );
-        assert_eq!(
-            parse_drive_mode(&["C:\\pagefile.sys 1 2 3".into()], "C:"),
-            (unknown, None, None)
-        );
-        // drive matching is case-insensitive on the letter
-        assert_eq!(
-            parse_drive_mode(&["c:\\pagefile.sys 16 16".into()], "C:"),
-            (PagefileMode::Custom, Some(16), Some(16))
-        );
-        // garbage lines never match a drive
-        assert_eq!(
-            parse_drive_mode(&["garbage".into(), "D:\\pagefile.sys 1 2".into()], "C:"),
-            (off, None, None)
-        );
-        // an empty line ENDS the list (REG_MULTI_SZ terminator semantics,
-        // exactly like Windows): a valid entry after it is invisible, so
-        // the drive reads as off - never as the entry Windows will not
-        // activate
-        assert_eq!(
-            parse_drive_mode(&["".into(), "C:\\pagefile.sys 1024 4096".into()], "C:"),
-            (off, None, None)
-        );
-        // ...while an entry before the terminator still counts
-        assert_eq!(
-            parse_drive_mode(&["C:\\pagefile.sys 1024 4096".into(), "".into()], "C:"),
-            (PagefileMode::Custom, Some(1024), Some(4096))
-        );
-    }
-
-    #[test]
-    fn pagefile_health_rules() {
-        assert!(pagefile_ok("auto", 0));
-        assert!(pagefile_ok("manual", 16384));
-        assert!(!pagefile_ok("manual", 4096)); // the original real-world bug
-        assert!(!pagefile_ok("off", 0));
-    }
-
-    #[test]
-    fn pagefile_health_reads_the_same_registry_as_the_editor() {
-        use super::PagefileMode;
-        // explicit custom sizes summed for the 8GB floor (the user's own
-        // 16-48GB machine reads manual/49152, never auto)
-        assert_eq!(
-            pagefile_health_from_parts(&[(PagefileMode::Custom, Some(49152))]),
-            ("manual".into(), 49152)
-        );
-        // system-managed entries read as auto (Windows chose the sizes)
-        assert_eq!(
-            pagefile_health_from_parts(&[(PagefileMode::System, None)]),
-            ("auto".into(), 0)
-        );
-        // unparseable entries read manual with unknown sizes (warns)
-        assert_eq!(
-            pagefile_health_from_parts(&[(PagefileMode::Unknown, None)]),
-            ("manual".into(), 0)
-        );
-        assert!(!pagefile_ok("manual", 0));
-        // no entries at all reads off
-        assert_eq!(
-            pagefile_health_from_parts(&[(PagefileMode::Off, None)]),
-            ("off".into(), 0)
-        );
-    }
-
-    #[test]
-    fn gamedvr_armed_only_on_background_toggle() {
-        // the winreg contract: Option<u32> straight from the registry API
-        // factory default (toggle missing) = quiet
-        assert!(!gamedvr_armed_winreg(None, None));
-        // toggle explicitly off = quiet
-        assert!(!gamedvr_armed_winreg(Some(0), None));
-        // background toggle explicitly on = armed (the real background cost)
-        assert!(gamedvr_armed_winreg(Some(1), None));
-        // machine policy forces off over everything
-        assert!(!gamedvr_armed_winreg(Some(1), Some(0)));
-        // policy present and permissive = armed stays
-        assert!(gamedvr_armed_winreg(Some(1), Some(1)));
-    }
-
-    #[test]
-    fn storagesense_field_contract() {
-        // the winreg-era contract, now a real shared function (not a
-        // test-local closure): key-exists decides visibility, the DWORD
-        // value decides the state, and they are never conflated
-        // (a key at 0 is a live OFF, a missing key hides the row)
-        // key present, value 1 = ON
-        assert_eq!(storage_sense_state(true, Some(1)), Some(true));
-        // key present, value 0 = OFF (Settings zeroes the value, never
-        // deletes the key - verified live)
-        assert_eq!(storage_sense_state(true, Some(0)), Some(false));
-        // key present, value missing (never touched) = OFF
-        assert_eq!(storage_sense_state(true, None), Some(false));
-        // key absent on this build = row hides
-        assert_eq!(storage_sense_state(false, None), None);
-        assert_eq!(storage_sense_state(false, Some(1)), None);
-    }
-
-    #[test]
-    fn game_mode_on_needs_both_toggles() {
-        // the Settings toggle writes the pair together: ON means both
-        // read 1, and a missing value is the OS default (on) - never a
-        // false "off" that would flip a user's switch on first sight
-        assert!(game_mode_on(Some(1), Some(1)));
-        assert!(game_mode_on(None, None));
-        assert!(game_mode_on(None, Some(1)));
-        assert!(game_mode_on(Some(1), None));
-        assert!(!game_mode_on(Some(0), Some(1)));
-        assert!(!game_mode_on(Some(1), Some(0)));
-        assert!(!game_mode_on(Some(0), Some(0)));
-    }
-
-    #[test]
-    fn gpu_pref_parses_only_its_own_token() {
-        assert_eq!(parse_gpu_pref("GpuPreference=2;"), Some(2));
-        assert_eq!(parse_gpu_pref("AutoHDREnable=0;GpuPreference=1;"), Some(1));
-        assert_eq!(parse_gpu_pref("GpuPreference=0;"), Some(0));
-        // sibling tokens alone carry no preference
-        assert_eq!(parse_gpu_pref("AutoHDREnable=1;"), None);
-        assert_eq!(parse_gpu_pref(""), None);
-        // malformed values are dropped, never guessed
-        assert_eq!(parse_gpu_pref("GpuPreference=x;"), None);
-        assert_eq!(parse_gpu_pref("GpuPreference=;"), None);
-        // case-tolerant key (Windows writes it capitalized; be liberal)
-        assert_eq!(parse_gpu_pref("gpupreference=2;"), Some(2));
-    }
-
-    #[test]
-    fn gpu_pref_build_preserves_other_tokens() {
-        // ON sets exactly our token, keeping the rest byte-identical
-        assert_eq!(
-            with_gpu_pref(None, true).as_deref(),
-            Some("GpuPreference=2;")
-        );
-        assert_eq!(
-            with_gpu_pref(Some(""), true).as_deref(),
-            Some("GpuPreference=2;")
-        );
-        assert_eq!(
-            with_gpu_pref(Some("AutoHDREnable=0;GpuPreference=1;"), true).as_deref(),
-            Some("AutoHDREnable=0;GpuPreference=2;")
-        );
-        assert_eq!(
-            with_gpu_pref(Some("GpuPreference=2;"), true).as_deref(),
-            Some("GpuPreference=2;")
-        );
-        // OFF removes only our token; an emptied value means "delete the
-        // value" (revert to Windows decides)
-        assert_eq!(with_gpu_pref(Some("GpuPreference=2;"), false), None);
-        assert_eq!(
-            with_gpu_pref(Some("AutoHDREnable=0;GpuPreference=2;"), false).as_deref(),
-            Some("AutoHDREnable=0;")
-        );
-        assert_eq!(with_gpu_pref(None, false), None);
-    }
-
-    #[test]
-    fn gpu_state_needs_every_exe() {
-        // nothing resolved (GameLoop absent) = row hides, never a guess
-        assert_eq!(unanimous_state(&[]), None);
-        assert_eq!(unanimous_state(&[true]), Some(true));
-        assert_eq!(unanimous_state(&[true, true]), Some(true));
-        // partial coverage reads as OFF so the switch never claims
-        // coverage it does not have
-        assert_eq!(unanimous_state(&[true, false]), Some(false));
-        assert_eq!(unanimous_state(&[false]), Some(false));
-    }
-
-    #[test]
-    fn gpu_pref_supported_needs_win10_1803() {
-        // per-app GPU preferences arrived in 1803 (build 17134): older
-        // builds ignore the value while our re-read would still verify -
-        // fail OPEN on unreadable (match current behavior everywhere),
-        // hide only on a positively-identified old build
-        assert!(gpu_pref_supported(None));
-        assert!(!gpu_pref_supported(Some(10240))); // 1507
-        assert!(!gpu_pref_supported(Some(17133)));
-        assert!(gpu_pref_supported(Some(17134))); // 1803, the floor
-        assert!(gpu_pref_supported(Some(22631)));
-    }
-
-    #[test]
-    fn exe_dedup_ignores_case() {
-        // Windows paths compare case-insensitively, PathBuf equality
-        // does not: `UI\aow_exe.exe` and `ui\aow_exe.exe` are the same
-        // file (live-proven: exes=4 for 2 files), and counting both
-        // doubles every write/verify with a lying count
-        use std::path::PathBuf;
-        let have = vec![PathBuf::from(r"C:\G\ui\aow_exe.exe")];
-        assert!(contains_case_insensitive(
-            &have,
-            &PathBuf::from(r"C:\G\UI\AOW_EXE.EXE")
-        ));
-        assert!(!contains_case_insensitive(
-            &have,
-            &PathBuf::from(r"C:\G\ui\other.exe")
-        ));
-        assert!(!contains_case_insensitive(
-            &[],
-            &PathBuf::from(r"C:\G\ui\aow_exe.exe")
-        ));
-    }
-
-    #[test]
-    fn fso_flag_matches_whole_tokens() {
-        assert!(fso_has_flag(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE")));
-        assert!(!fso_has_flag(Some("~ HIGHDPIAWARE")));
-        assert!(!fso_has_flag(None));
-        assert!(!fso_has_flag(Some("")));
-    }
-
-    #[test]
-    fn fso_build_preserves_other_flags() {
-        assert_eq!(
-            fso_with_flag(None, true).as_deref(),
-            Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE")
-        );
-        assert_eq!(
-            fso_with_flag(Some("~ HIGHDPIAWARE"), true).as_deref(),
-            Some("~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE")
-        );
-        // already set: byte-identical, no duplicate token
-        assert_eq!(
-            fso_with_flag(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE"), true).as_deref(),
-            Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE")
-        );
-        // OFF removes only our flag; an emptied value means "delete it"
-        assert_eq!(
-            fso_with_flag(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE"), false),
-            None
-        );
-        assert_eq!(
-            fso_with_flag(Some("~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE"), false).as_deref(),
-            Some("~ HIGHDPIAWARE")
-        );
-        assert_eq!(fso_with_flag(None, false), None);
-    }
-
-    #[test]
-    fn mouse_accel_off_needs_all_three_zero() {
-        assert!(mouse_accel_off(Some(0), Some(0), Some(0)));
-        // anything missing is the OS default (precision on), so the
-        // switch reads off - never a false "already off"
-        assert!(!mouse_accel_off(None, None, None));
-        assert!(!mouse_accel_off(Some(0), Some(0), Some(6)));
-        assert!(!mouse_accel_off(Some(1), Some(6), Some(10)));
-    }
-
-    #[test]
-    fn mouse_mode_registry_values_read_as_numbers_from_both_types() {
-        use winreg::enums::{REG_BINARY, REG_DWORD, REG_SZ};
-        use winreg::RegValue;
-        let dword = RegValue {
-            bytes: 0u32.to_ne_bytes().to_vec(),
-            vtype: REG_DWORD,
-        };
-        let text = RegValue {
-            bytes: [b'0' as u16, 0u16]
-                .iter()
-                .flat_map(|w| w.to_ne_bytes())
-                .collect(),
-            vtype: REG_SZ,
-        };
-        assert_eq!(reg_value_as_u32(&dword), Some(0));
-        assert_eq!(reg_value_as_u32(&text), Some(0));
-        assert_eq!(parse_reg_number_text(" 10 "), Some(10));
-        assert_eq!(parse_reg_number_text("1"), Some(1));
-        assert_eq!(parse_reg_number_text(""), None);
-        assert_eq!(parse_reg_number_text("-1"), None);
-        assert_eq!(parse_reg_number_text("1.5"), None);
-        assert_eq!(parse_reg_number_text("abc"), None);
-        let binary = RegValue {
-            bytes: vec![0, 0, 0, 0],
-            vtype: REG_BINARY,
-        };
-        assert_eq!(reg_value_as_u32(&binary), None);
-    }
-
-    #[test]
-    fn windowed_opt_reads_exactly_one() {
-        // ON is exactly `=1`; anything else (absent, 0, garbage) is off -
-        // the verified-live OFF state is a present `=0`, not absence
-        assert!(wgc_opt_on(Some("SwapEffectUpgradeEnable=1;")));
-        assert!(!wgc_opt_on(Some("SwapEffectUpgradeEnable=0;")));
-        assert!(!wgc_opt_on(None));
-        assert!(!wgc_opt_on(Some("")));
-        assert!(!wgc_opt_on(Some("GpuPreference=2;")));
-    }
-
-    #[test]
-    fn windowed_opt_build_writes_zero_on_off() {
-        // unlike the per-exe GPU preference (whose off DELETES the token),
-        // off here writes `=0`: byte-for-byte what the Settings toggle
-        // itself does (verified live - off leaves the value present)
-        assert_eq!(with_wgc_token(None, true), "SwapEffectUpgradeEnable=1;");
-        assert_eq!(
-            with_wgc_token(Some("SwapEffectUpgradeEnable=0;"), true),
-            "SwapEffectUpgradeEnable=1;"
-        );
-        assert_eq!(
-            with_wgc_token(Some("SwapEffectUpgradeEnable=1;"), false),
-            "SwapEffectUpgradeEnable=0;"
-        );
-        assert_eq!(with_wgc_token(None, false), "SwapEffectUpgradeEnable=0;");
-        // sibling tokens survive both directions
-        assert_eq!(
-            with_wgc_token(Some("GpuPreference=2;"), true),
-            "GpuPreference=2;SwapEffectUpgradeEnable=1;"
-        );
-        assert_eq!(
-            with_wgc_token(Some("GpuPreference=2;SwapEffectUpgradeEnable=1;"), false),
-            "GpuPreference=2;SwapEffectUpgradeEnable=0;"
-        );
-    }
-
-    #[test]
-    fn windowed_opt_supported_needs_win11() {
-        // the Settings toggle does not exist before Win11 (RTM 22000):
-        // unreadable build fails OPEN like every other gate here, only a
-        // positively-identified old build hides the row
-        assert!(windowed_opt_supported(None));
-        assert!(!windowed_opt_supported(Some(19045))); // Win10 22H2
-        assert!(!windowed_opt_supported(Some(21999)));
-        assert!(windowed_opt_supported(Some(22000))); // Win11 RTM, the floor
-        assert!(windowed_opt_supported(Some(26200)));
-    }
-
-    #[test]
-    fn pref_token_parser_is_generic() {
-        // the shared parser behind both GPU and windowed prefs: exact key,
-        // tolerant key case, strict value
-        assert_eq!(
-            parse_pref_token("SwapEffectUpgradeEnable=1;", "SwapEffectUpgradeEnable"),
-            Some(1)
-        );
-        assert_eq!(
-            parse_pref_token("swapeffectupgradeenable=0;", "SwapEffectUpgradeEnable"),
-            Some(0)
-        );
-        assert_eq!(
-            parse_pref_token("GpuPreference=2;", "SwapEffectUpgradeEnable"),
-            None
-        );
-        assert_eq!(
-            parse_pref_token("SwapEffectUpgradeEnable=x;", "SwapEffectUpgradeEnable"),
-            None
-        );
-        assert_eq!(parse_pref_token("", "SwapEffectUpgradeEnable"), None);
-    }
-}
+mod tests;

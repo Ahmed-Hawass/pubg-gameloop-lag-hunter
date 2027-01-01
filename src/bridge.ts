@@ -89,6 +89,12 @@ export interface UiState {
 export type SessionStatus = "idle" | "running" | "stopping" | "finished";
 export type GameLoopInstallationStatus = "installed" | "not_installed" | "unknown";
 
+/** structured command failure: machine code plus optional technical detail */
+export interface AppError {
+  code: string;
+  detail: string | null;
+}
+
 export interface StatusPayload {
   status: SessionStatus;
   ui: UiState | null;
@@ -698,8 +704,6 @@ export type CleanupProgress = {
 
 export interface Settings {
   version: number;
-  /** legacy from v2 - ignored by the engine */
-  sensitivity: string;
   /** default auto-stop in minutes (5..=120) */
   auto_stop_minutes: number;
   /** "auto" | "en" | "ar" - "auto" follows the OS at launch */
@@ -708,7 +712,6 @@ export interface Settings {
   theme: string;
   /** "system" | "green" - system accent or the app's primary green */
   accent: string;
-  sidebar_collapsed: boolean;
   /** first-run welcome screen completed */
   onboarding_done: boolean;
   /** pre-scan advice ("close background apps") shown once ever */
@@ -721,7 +724,6 @@ export interface Settings {
   show_unsupported: boolean;
   /** UI zoom percent (80..=125, 100 = no zoom) */
   ui_zoom_pct: number;
-  thresholds: Thresholds;
 }
 
 // ---- reports ------------------------------------------------------------

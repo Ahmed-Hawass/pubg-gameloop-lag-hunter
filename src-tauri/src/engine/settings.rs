@@ -4,8 +4,9 @@
 // Corruption policy: any unreadable file = defaults, silently. Never crash.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use super::error::AppError;
 use super::types::Thresholds;
 use super::window_state::{sane_rect, WinRect};
 
@@ -41,8 +42,6 @@ pub struct Settings {
     /// accent). Serde default keeps old files valid ("green").
     #[serde(default = "default_accent")]
     pub accent: String,
-    /// sidebar collapsed (icons-only rail)
-    pub sidebar_collapsed: bool,
     /// first-run welcome screen done - never shown again after the first launch
     pub onboarding_done: bool,
     /// the pre-scan advice ("close background apps") - shown ONCE EVER, the
@@ -130,7 +129,6 @@ impl Default for Settings {
             language: "auto".into(),
             theme: default_theme(),
             accent: default_accent(),
-            sidebar_collapsed: false,
             onboarding_done: false,
             game_advice_done: false,
             background_advice_done: false,
@@ -292,15 +290,33 @@ fn upgrade_text(text: &str) -> (Settings, bool) {
 
 /// Atomic save: write to a temp file, then rename over the target.
 /// A crash mid-write can never leave a half-written settings.json.
-pub fn save(s: &Settings) -> Result<(), String> {
-    let path = settings_path();
-    let dir = path.parent().ok_or("no settings dir")?;
-    fs::create_dir_all(dir).map_err(|e| format!("cannot create app dir: {e}"))?;
+pub fn save(s: &Settings) -> Result<(), AppError> {
+    save_to_path(&settings_path(), s)
+}
+
+fn save_to_path(path: &Path, s: &Settings) -> Result<(), AppError> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| AppError::with_detail("SETTINGS_WRITE_FAILED", "no settings dir"))?;
+    fs::create_dir_all(dir).map_err(|e| {
+        AppError::with_detail(
+            "SETTINGS_WRITE_FAILED",
+            format!("cannot create app dir: {e}"),
+        )
+    })?;
 
     let tmp = dir.join("settings.json.laghunter-tmp");
-    let body = serde_json::to_string_pretty(s).map_err(|e| format!("serialize: {e}"))?;
-    fs::write(&tmp, body).map_err(|e| format!("cannot write temp: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("cannot commit settings: {e}"))?;
+    let body = serde_json::to_string_pretty(s)
+        .map_err(|e| AppError::with_detail("SETTINGS_WRITE_FAILED", format!("serialize: {e}")))?;
+    fs::write(&tmp, body).map_err(|e| {
+        AppError::with_detail("SETTINGS_WRITE_FAILED", format!("cannot write temp: {e}"))
+    })?;
+    fs::rename(&tmp, path).map_err(|e| {
+        AppError::with_detail(
+            "SETTINGS_WRITE_FAILED",
+            format!("cannot commit settings: {e}"),
+        )
+    })?;
     Ok(())
 }
 
@@ -314,7 +330,7 @@ pub fn save(s: &Settings) -> Result<(), String> {
 /// instead of saving around it.
 static SETTINGS_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-pub fn update<R>(mutate: impl FnOnce(&mut Settings) -> R) -> Result<R, String> {
+pub fn update<R>(mutate: impl FnOnce(&mut Settings) -> R) -> Result<R, AppError> {
     let _guard = SETTINGS_WRITE_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
@@ -441,7 +457,6 @@ mod tests {
             language: "ar".into(),
             theme: "dark".into(),
             accent: "green".into(),
-            sidebar_collapsed: true,
             onboarding_done: true,
             game_advice_done: true,
             background_advice_done: true,
@@ -467,7 +482,26 @@ mod tests {
         assert!(back.onboarding_done);
         assert!(back.game_advice_done);
         assert!(back.background_advice_done);
-        assert!(back.sidebar_collapsed);
+    }
+
+    #[test]
+    fn retired_sidebar_collapsed_key_is_ignored() {
+        // 2.0.x files carry sidebar_collapsed, a setting retired with the
+        // always-open sidebar. Old files still load, and the next save
+        // drops the retired key instead of resurrecting the preference.
+        let legacy = serde_json::json!({
+            "version": 3,
+            "auto_stop_minutes": 10,
+            "language": "ar",
+            "theme": "dark",
+            "sidebar_collapsed": true,
+            "onboarding_done": true
+        });
+        let back: Settings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(back.language, "ar");
+        assert_eq!(back.auto_stop_minutes, 10);
+        let text = serde_json::to_string(&back).unwrap();
+        assert!(!text.contains("sidebar_collapsed"));
     }
 
     #[test]
@@ -508,7 +542,6 @@ mod tests {
             language: "ar".into(),
             theme: "light".into(),
             accent: "system".into(),
-            sidebar_collapsed: false,
             onboarding_done: true,
             game_advice_done: true,
             background_advice_done: true,
@@ -729,6 +762,26 @@ mod tests {
         assert_eq!(clean.announced_update_version, None);
         assert_eq!(clean.previous_power_guid, None);
         assert_eq!(clean.win_rect, None);
+    }
+
+    #[test]
+    fn save_failure_is_structured_with_code_and_detail() {
+        let base = std::env::temp_dir().join(format!(
+            "laghunter-settings-save-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        // a regular file where the app directory should be makes create_dir_all fail
+        let blocker = base.join("not-a-directory");
+        std::fs::write(&blocker, b"x").unwrap();
+        let err = save_to_path(&blocker.join("settings.json"), &Settings::default()).unwrap_err();
+        assert_eq!(err.code, "SETTINGS_WRITE_FAILED");
+        assert!(err
+            .detail
+            .unwrap_or_default()
+            .contains("cannot create app dir"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

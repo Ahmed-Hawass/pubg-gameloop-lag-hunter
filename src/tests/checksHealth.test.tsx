@@ -137,6 +137,18 @@ describe("ChecksView health summary", () => {
     expect(document.querySelector(".health-banner button")).toBeNull();
   });
 
+  it("structured check failures map to translated copy without technical detail", async () => {
+    apiMock.systemChecks.mockRejectedValue({
+      code: "POWERSHELL_TIMEOUT",
+      detail: "powershell timed out after 15s",
+    });
+    apiMock.getSettings.mockResolvedValue(settings());
+    render(React.createElement(ChecksView, { active: true, onOpenTool: vi.fn() }));
+    expect(await screen.findByText(en.errors.POWERSHELL_TIMEOUT)).toBeTruthy();
+    expect(screen.queryByText(/after 15s/)).toBeNull();
+    expect(screen.getByRole("button", { name: en.refresh })).toBeTruthy();
+  });
+
   it("the error state keeps its retry button", async () => {
     apiMock.systemChecks.mockRejectedValue("boom");
     apiMock.getSettings.mockResolvedValue(settings());

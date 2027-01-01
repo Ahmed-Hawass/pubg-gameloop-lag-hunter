@@ -92,6 +92,8 @@ export const en = {
     SESSION_STOPPING: "The previous scan is still being saved. Try again in a moment.",
     SESSION_RUNNING: "The active scan can't be deleted.",
     APP_SHUTTING_DOWN: "The app is closing. Please try again.",
+    SETTINGS_WRITE_FAILED: "Couldn't save your settings. Try again.",
+    UPDATE_VERSION_INVALID: "That update version isn't valid.",
     PF_READ_FAILED: "Couldn't read the page file settings.",
     PF_DRIVE_INVALID: "That drive can't be used for a page file.",
     PF_MODE_INVALID: "That page file mode isn't valid.",

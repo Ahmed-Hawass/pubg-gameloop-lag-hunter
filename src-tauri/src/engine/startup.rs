@@ -11,6 +11,7 @@
 // elevation, ever. All registry work is in-process winreg (milliseconds,
 // like tweaks) - PowerShell has no place here.
 
+use super::error::AppError;
 use std::path::{Path, PathBuf};
 
 /// Where one entry lives (machine keys for the UI contract).
@@ -69,7 +70,9 @@ pub struct StartupEntry {
     /// admin-locked overlay (01/08/09): shown greyed with its reason,
     /// never flippable by design
     pub locked: bool,
-    /// resolved exe for the icon extractor (None = glyph fallback)
+    /// resolved exe for the icon extractor (None = glyph fallback); the
+    /// path stays in the engine, only the paintable URL crosses the bridge
+    #[serde(skip_serializing)]
     pub exe_path: Option<String>,
     /// paintable icon URL (None = glyph fallback)
     pub icon_url: Option<String>,
@@ -140,15 +143,15 @@ pub fn startup_list() -> Vec<StartupEntry> {
 /// Toggle one entry by id, then re-read and return the fresh truth (the
 /// UI paints the verified result, never its own guess). The id must match
 /// a freshly enumerated entry: free-form ids can never reach the registry.
-pub fn set_startup_enabled(id: &str, enabled: bool) -> Result<Vec<StartupEntry>, String> {
-    let (source, name) = parse_entry_id(id).ok_or_else(|| "STARTUP_UNKNOWN_ID".to_string())?;
+pub fn set_startup_enabled(id: &str, enabled: bool) -> Result<Vec<StartupEntry>, AppError> {
+    let (source, name) = parse_entry_id(id).ok_or_else(|| AppError::new("STARTUP_UNKNOWN_ID"))?;
     let fresh = startup_list();
     let entry = fresh
         .iter()
         .find(|e| e.id == id)
-        .ok_or_else(|| "STARTUP_UNKNOWN_ID".to_string())?;
+        .ok_or_else(|| AppError::new("STARTUP_UNKNOWN_ID"))?;
     if entry.locked {
-        return Err("STARTUP_LOCKED".to_string());
+        return Err(AppError::new("STARTUP_LOCKED"));
     }
     write_overlay(source, &name, enabled)?;
     let after = startup_list();
@@ -159,8 +162,9 @@ pub fn set_startup_enabled(id: &str, enabled: bool) -> Result<Vec<StartupEntry>,
             Ok(after)
         }
         _ => {
-            super::logging::warn(&format!("startup flip unverified: {id} enabled={enabled}"));
-            Err("STARTUP_WRITE_FAILED".to_string())
+            let detail = format!("flip unverified: {id} enabled={enabled}");
+            super::logging::warn(&format!("startup {detail}"));
+            Err(AppError::with_detail("STARTUP_WRITE_FAILED", detail))
         }
     }
 }
@@ -215,11 +219,12 @@ pub fn attach_icons(
 /// runs the normal unprivileged flip (HKCU only). Idempotent: a missing
 /// stamp is already unlocked. Bad shapes refuse BEFORE touching HKLM
 /// (the same refusal discipline as every elevated entry).
-pub fn clear_machine_overlay(scope: &str, name: &str) -> Result<(), String> {
-    let source = StartupSource::from_str(scope)
-        .ok_or_else(|| format!("startup unlock refused: bad scope {scope}"))?;
+pub fn clear_machine_overlay(scope: &str, name: &str) -> Result<(), AppError> {
+    let source = StartupSource::from_str(scope).ok_or_else(|| {
+        AppError::with_detail("STARTUP_UNLOCK_REFUSED", format!("bad scope {scope}"))
+    })?;
     if name.is_empty() || name.len() > 256 {
-        return Err("startup unlock refused: bad name".to_string());
+        return Err(AppError::with_detail("STARTUP_UNLOCK_REFUSED", "bad name"));
     }
     delete_overlay_hklm(source, name)
 }
@@ -231,7 +236,7 @@ pub fn clear_machine_overlay(scope: &str, name: &str) -> Result<(), String> {
 /// the row); anything else failing is an honest error the parent
 /// surfaces.
 #[cfg(windows)]
-fn delete_overlay_hklm(source: StartupSource, name: &str) -> Result<(), String> {
+fn delete_overlay_hklm(source: StartupSource, name: &str) -> Result<(), AppError> {
     use std::io::ErrorKind::NotFound;
     let path = format!(
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\{}",
@@ -244,7 +249,12 @@ fn delete_overlay_hklm(source: StartupSource, name: &str) -> Result<(), String> 
             super::logging::info(&format!("startup unlock: no machine overlay for {name}"));
             return Ok(());
         }
-        Err(e) => return Err(format!("machine overlay unreadable: {e}")),
+        Err(e) => {
+            return Err(AppError::with_detail(
+                "STARTUP_UNLOCK_FAILED",
+                format!("machine overlay unreadable: {e}"),
+            ))
+        }
     };
     match key.delete_value(name) {
         Ok(()) => {
@@ -255,13 +265,19 @@ fn delete_overlay_hklm(source: StartupSource, name: &str) -> Result<(), String> 
             super::logging::info(&format!("startup unlock: no machine stamp for {name}"));
             Ok(())
         }
-        Err(e) => Err(format!("machine overlay delete failed: {e}")),
+        Err(e) => Err(AppError::with_detail(
+            "STARTUP_UNLOCK_FAILED",
+            format!("machine overlay delete failed: {e}"),
+        )),
     }
 }
 
 #[cfg(not(windows))]
-fn delete_overlay_hklm(_source: StartupSource, _name: &str) -> Result<(), String> {
-    Err("startup unlock is Windows-only".to_string())
+fn delete_overlay_hklm(_source: StartupSource, _name: &str) -> Result<(), AppError> {
+    Err(AppError::with_detail(
+        "STARTUP_UNLOCK_FAILED",
+        "startup unlock is Windows-only",
+    ))
 }
 
 /// `source:name`, both halves validated (unknown sources and empty names
@@ -408,16 +424,16 @@ fn read_overlay_hklm(_source: StartupSource, _name: &str) -> Option<Vec<u8>> {
 /// (zeroed on enable, exactly like Task Manager). The key is created on
 /// demand under HKCU: toggling never needs elevation.
 #[cfg(windows)]
-fn write_overlay(source: StartupSource, name: &str, enabled: bool) -> Result<(), String> {
+fn write_overlay(source: StartupSource, name: &str, enabled: bool) -> Result<(), AppError> {
     use winreg::{enums::RegType, RegValue};
     let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
     let path = format!(
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\{}",
         source.overlay_variant()
     );
-    let (key, _) = hkcu
-        .create_subkey(path)
-        .map_err(|e| format!("overlay key failed: {e}"))?;
+    let (key, _) = hkcu.create_subkey(path).map_err(|e| {
+        AppError::with_detail("STARTUP_WRITE_FAILED", format!("overlay key failed: {e}"))
+    })?;
     // raw bytes on purpose: winreg's typed set_value writes Vec<u8> as
     // REG_MULTI_SZ, never REG_BINARY (the overlay would silently stop
     // working while every write "succeeded")
@@ -436,12 +452,20 @@ fn write_overlay(source: StartupSource, name: &str, enabled: bool) -> Result<(),
             vtype: RegType::REG_BINARY,
         },
     )
-    .map_err(|e| format!("overlay write failed for {name}: {e}"))
+    .map_err(|e| {
+        AppError::with_detail(
+            "STARTUP_WRITE_FAILED",
+            format!("overlay write failed for {name}: {e}"),
+        )
+    })
 }
 
 #[cfg(not(windows))]
-fn write_overlay(_source: StartupSource, _name: &str, _enabled: bool) -> Result<(), String> {
-    Err("startup toggle is Windows-only".to_string())
+fn write_overlay(_source: StartupSource, _name: &str, _enabled: bool) -> Result<(), AppError> {
+    Err(AppError::with_detail(
+        "STARTUP_WRITE_FAILED",
+        "startup toggle is Windows-only",
+    ))
 }
 
 /// Current Windows FILETIME (100ns ticks since 1601-01-01), little-endian.
@@ -896,10 +920,24 @@ mod tests {
         // every refusal happens before any registry access, so these run
         // anywhere with zero side effects (the positive path needs a real
         // elevated Windows and is covered by the elevate arity test)
-        assert!(clear_machine_overlay("nope", "X").is_err());
-        assert!(clear_machine_overlay("", "X").is_err());
-        assert!(clear_machine_overlay("machine", "").is_err());
-        assert!(clear_machine_overlay("machine", &"x".repeat(300)).is_err());
+        assert_eq!(
+            clear_machine_overlay("nope", "X").unwrap_err().code,
+            "STARTUP_UNLOCK_REFUSED"
+        );
+        assert_eq!(
+            clear_machine_overlay("", "X").unwrap_err().code,
+            "STARTUP_UNLOCK_REFUSED"
+        );
+        assert_eq!(
+            clear_machine_overlay("machine", "").unwrap_err().code,
+            "STARTUP_UNLOCK_REFUSED"
+        );
+        assert_eq!(
+            clear_machine_overlay("machine", &"x".repeat(300))
+                .unwrap_err()
+                .code,
+            "STARTUP_UNLOCK_REFUSED"
+        );
         // scope vocabulary itself: every real scope parses, anything else
         // refuses (the registry edge for valid shapes is platform-gated
         // and covered by the elevate arity test, never here)
@@ -907,6 +945,17 @@ mod tests {
             assert!(StartupSource::from_str(scope).is_some());
         }
         assert!(StartupSource::from_str("nope").is_none());
+    }
+
+    #[test]
+    fn set_startup_enabled_refuses_unknown_ids_with_structured_code() {
+        let err = set_startup_enabled("nope", true).unwrap_err();
+        assert_eq!(err.code, "STARTUP_UNKNOWN_ID");
+        assert_eq!(err.detail, None);
+        assert_eq!(
+            set_startup_enabled("user:", true).unwrap_err().code,
+            "STARTUP_UNKNOWN_ID"
+        );
     }
 
     #[test]
@@ -935,6 +984,21 @@ mod tests {
         assert_eq!(lnk_target(&[0u8; 10]), None);
         assert_eq!(lnk_target(&[0x4Du8; 76]), None);
         assert_eq!(lnk_target(&b[..80]), None);
+    }
+
+    #[test]
+    fn exe_path_never_crosses_the_bridge() {
+        let entry = StartupEntry {
+            id: "user:App".into(),
+            name: "App".into(),
+            enabled: true,
+            locked: false,
+            exe_path: Some(r"C:\Users\player\App\app.exe".into()),
+            icon_url: Some("data:image/png;base64,AAAA".into()),
+        };
+        let value = serde_json::to_value(&entry).unwrap();
+        assert!(value.get("exe_path").is_none());
+        assert_eq!(value["icon_url"], "data:image/png;base64,AAAA");
     }
 
     #[test]

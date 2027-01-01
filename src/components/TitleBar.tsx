@@ -1,7 +1,6 @@
 // TitleBar.tsx - window chrome: icon + drag + window controls.
-// The sidebar collapse lives in the sidebar's bottom. Drag via
-// data-tauri-drag-region. Resizable window: maximize toggles and tracks
-// the maximized state for its tooltip and icon.
+// Drag via data-tauri-drag-region. Resizable window: maximize toggles and
+// tracks the maximized state for its tooltip and icon.
 // ALL tooltips are the app's own (Tip component) - never the OS one.
 // The X button HIDES to the tray (never quits): Exit lives in the tray menu
 // and runs the exit gate there, so a running scan survives dismissing the window.

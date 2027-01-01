@@ -378,10 +378,9 @@ function useAnchoredTooltip(ref: React.RefObject<HTMLElement | null>, text: stri
   /** re-center once the mounted bubble reports its real width */
   const adjust = (w: number) => place(w);
 
-  // invalidate on text change: the sidebar flips text between a label and
-  // "" on collapse/expand, so a stale anchor would render an orphan bubble
-  // (empty after expand, wrong label/position after collapse) or stick
-  // after the trigger moved.
+  // invalidate on text change: a trigger's tip text can change while the
+  // bubble is mounted, so a stale anchor would render an orphan bubble or
+  // one in the wrong place after the trigger moved.
   useEffect(() => {
     rectRef.current = null;
     setAnchor(null);

@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use super::error::AppError;
 use super::types::{iso_ms, EngineEvent, Sample, Thresholds};
 
 pub fn app_dir() -> PathBuf {
@@ -72,21 +73,22 @@ pub fn read_limited(path: &Path) -> Option<String> {
 /// AND carries the date), so a collision takes a monotonic -2, -3, ...
 /// suffix instead of waiting for the next second (which could land the new
 /// session BEFORE its true start time).
-pub fn new_session_dir() -> Result<(String, PathBuf), String> {
+pub fn new_session_dir() -> Result<(String, PathBuf), AppError> {
     let base_id = session_id_from(&super::sampler::iso_now());
     let root = sessions_root();
     // the root may not exist yet (first run): create it once, then use
     // atomic create_dir per session so two writers (GUI + CLI) can never
     // claim the same id (exists()+create_dir_all was a TOCTOU: both could
     // see "free" then share a dir while File::create truncated samples).
-    fs::create_dir_all(&root).map_err(|e| format!("cannot create sessions root: {e}"))?;
+    fs::create_dir_all(&root)
+        .map_err(|e| AppError::legacy(format!("cannot create sessions root: {e}")))?;
     claim_session_dir(&root, &base_id)
 }
 
 /// Pure-ish claim step (testable): atomically claim base_id or the next
 /// -N suffix inside an existing root. create_dir fails on existing, so the
 /// check-and-create is one syscall, never a TOCTOU window.
-fn claim_session_dir(root: &Path, base_id: &str) -> Result<(String, PathBuf), String> {
+fn claim_session_dir(root: &Path, base_id: &str) -> Result<(String, PathBuf), AppError> {
     let mut id = base_id.to_string();
     let mut n = 2;
     loop {
@@ -99,10 +101,12 @@ fn claim_session_dir(root: &Path, base_id: &str) -> Result<(String, PathBuf), St
                 // bound the suffix walk: a pathological folder with
                 // thousands of collisions must fail, never loop forever
                 if n > 10000 {
-                    return Err("too many session collisions".into());
+                    return Err(AppError::legacy("too many session collisions"));
                 }
             }
-            Err(e) => return Err(format!("cannot create session dir: {e}")),
+            Err(e) => {
+                return Err(AppError::legacy(format!("cannot create session dir: {e}")));
+            }
         }
     }
 }
@@ -136,10 +140,10 @@ pub struct SessionWriter {
 }
 
 impl SessionWriter {
-    pub fn create() -> Result<Self, String> {
+    pub fn create() -> Result<Self, AppError> {
         let (_id, dir) = new_session_dir()?;
         let samples = fs::File::create(dir.join("samples.jsonl"))
-            .map_err(|e| format!("cannot create samples file: {e}"))?;
+            .map_err(|e| AppError::legacy(format!("cannot create samples file: {e}")))?;
         Ok(Self { samples, dir })
     }
 
@@ -151,22 +155,24 @@ impl SessionWriter {
     /// always claims a fresh dir under %LOCALAPPDATA%, and unit tests must
     /// never write into the user's sessions folder.
     #[cfg(test)]
-    pub(crate) fn create_in(dir: PathBuf) -> Result<Self, String> {
-        fs::create_dir_all(&dir).map_err(|e| format!("cannot create test dir: {e}"))?;
+    pub(crate) fn create_in(dir: PathBuf) -> Result<Self, AppError> {
+        fs::create_dir_all(&dir)
+            .map_err(|e| AppError::legacy(format!("cannot create test dir: {e}")))?;
         let samples = fs::File::create(dir.join("samples.jsonl"))
-            .map_err(|e| format!("cannot create samples file: {e}"))?;
+            .map_err(|e| AppError::legacy(format!("cannot create samples file: {e}")))?;
         Ok(Self { samples, dir })
     }
 
-    pub fn append_sample(&mut self, s: &Sample) -> Result<(), String> {
-        let line = serde_json::to_string(s).map_err(|e| format!("serialize sample: {e}"))?;
-        writeln!(self.samples, "{line}").map_err(|e| format!("write sample: {e}"))
+    pub fn append_sample(&mut self, s: &Sample) -> Result<(), AppError> {
+        let line = serde_json::to_string(s)
+            .map_err(|e| AppError::legacy(format!("serialize sample: {e}")))?;
+        writeln!(self.samples, "{line}").map_err(|e| AppError::legacy(format!("write sample: {e}")))
     }
 
-    pub fn flush(&mut self) -> Result<(), String> {
+    pub fn flush(&mut self) -> Result<(), AppError> {
         self.samples
             .flush()
-            .map_err(|e| format!("flush samples: {e}"))
+            .map_err(|e| AppError::legacy(format!("flush samples: {e}")))
     }
 
     /// Autosafe: rewrite events + summary-lite periodically so a crash never loses data.
@@ -175,14 +181,14 @@ impl SessionWriter {
         events: &[EngineEvent],
         thresholds: &Thresholds,
         started_at: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), AppError> {
         write_file_atomic(
             &self.dir.join("events.json"),
             serde_json::to_string_pretty(events)
                 .unwrap_or_default()
                 .as_bytes(),
         )
-        .map_err(|e| format!("autosave events: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("autosave events: {e}")))?;
         let summary = serde_json::json!({
             "session": self.dir.file_name().and_then(|s| s.to_str()).unwrap_or(""),
             "startedAt": started_at,
@@ -196,7 +202,7 @@ impl SessionWriter {
                 .unwrap_or_default()
                 .as_bytes(),
         )
-        .map_err(|e| format!("autosave summary: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("autosave summary: {e}")))?;
         Ok(())
     }
 
@@ -214,7 +220,7 @@ impl SessionWriter {
         thresholds: &Thresholds,
         samples_total: u64,
         storage_write_failed: bool,
-    ) -> Result<PathBuf, String> {
+    ) -> Result<PathBuf, AppError> {
         let _ = self.flush();
 
         // Stream samples from disk (never read_to_string the whole file):
@@ -333,7 +339,7 @@ impl SessionWriter {
                 .unwrap_or_default()
                 .as_bytes(),
         )
-        .map_err(|e| format!("write summary: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("write summary: {e}")))?;
         Ok(rp)
     }
 }
@@ -742,47 +748,47 @@ fn honest_outcome(spikes: u64, distinct_issues: u64) -> String {
 /// -N collision suffix. Anything else (ADS colons, wildcards, spaces,
 /// unicode, trailing dots, wrong lengths) is refused before touching
 /// the filesystem. Pure.
-fn validate_session_id(id: &str) -> Result<(), String> {
+fn validate_session_id(id: &str) -> Result<(), AppError> {
     if id.len() > 40 || !id.starts_with("session-") {
-        return Err("invalid session id".into());
+        return Err(AppError::legacy("invalid session id"));
     }
     let rest = &id["session-".len()..];
     // head is exactly date(10) + '_' + time(6); anything after must be
     // a -N collision suffix (the id stays sortable and chronological)
     if rest.len() < 17 {
-        return Err("invalid session id".into());
+        return Err(AppError::legacy("invalid session id"));
     }
     // `rest.len() >= 17` counts bytes, not chars: a multi-byte UTF-8
     // scalar can straddle byte 17, and `split_at` would panic on a
     // non-boundary (panic = "abort" in release). `get` refuses instead.
     let Some(head) = rest.get(..17) else {
-        return Err("invalid session id".into());
+        return Err(AppError::legacy("invalid session id"));
     };
     let suffix = &rest[17..];
     let b = head.as_bytes();
     // YYYY-MM-DD_HHMMSS
     for &i in &[4, 7] {
         if b[i] != b'-' {
-            return Err("invalid session id".into());
+            return Err(AppError::legacy("invalid session id"));
         }
     }
     if b[10] != b'_' {
-        return Err("invalid session id".into());
+        return Err(AppError::legacy("invalid session id"));
     }
     for (i, &c) in b.iter().enumerate() {
         if i == 4 || i == 7 || i == 10 {
             continue;
         }
         if !c.is_ascii_digit() {
-            return Err("invalid session id".into());
+            return Err(AppError::legacy("invalid session id"));
         }
     }
     if !suffix.is_empty() {
         if !suffix.starts_with('-') || suffix.len() < 2 || suffix.len() > 6 {
-            return Err("invalid session id".into());
+            return Err(AppError::legacy("invalid session id"));
         }
         if !suffix[1..].bytes().all(|c| c.is_ascii_digit()) {
-            return Err("invalid session id".into());
+            return Err(AppError::legacy("invalid session id"));
         }
     }
     Ok(())
@@ -792,27 +798,27 @@ fn validate_session_id(id: &str) -> Result<(), String> {
 /// directory, and canonicalizes inside the sessions root. Called before
 /// use AND again immediately before deletion so a swap after the first
 /// check cannot turn the delete into a junction traversal.
-fn validated_session_dir(dir: &Path, canonical_root: &Path) -> Result<PathBuf, String> {
-    let meta = std::fs::symlink_metadata(dir).map_err(|_| "session not found".to_string())?;
+fn validated_session_dir(dir: &Path, canonical_root: &Path) -> Result<PathBuf, AppError> {
+    let meta = std::fs::symlink_metadata(dir).map_err(|_| AppError::legacy("session not found"))?;
     if meta.is_symlink() {
-        return Err("session is a link, refusing".into());
+        return Err(AppError::legacy("session is a link, refusing"));
     }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
         if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err("session is a link, refusing".into());
+            return Err(AppError::legacy("session is a link, refusing"));
         }
     }
     if !meta.is_dir() {
-        return Err("session is not a directory".into());
+        return Err(AppError::legacy("session is not a directory"));
     }
     let canonical = dir
         .canonicalize()
-        .map_err(|e| format!("session unreadable: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("session unreadable: {e}")))?;
     if !canonical.starts_with(canonical_root) {
-        return Err("session escapes the app data folder".into());
+        return Err(AppError::legacy("session escapes the app data folder"));
     }
     Ok(canonical)
 }
@@ -820,34 +826,34 @@ fn validated_session_dir(dir: &Path, canonical_root: &Path) -> Result<PathBuf, S
 /// Resolve a session dir fail-closed: strict id, not a symlink, and
 /// canonicalized inside the sessions root (a planted junction pointing
 /// at System32 must never be emptied by the Reports delete buttons).
-fn checked_session_dir(id: &str) -> Result<PathBuf, String> {
+fn checked_session_dir(id: &str) -> Result<PathBuf, AppError> {
     validate_session_id(id)?;
     let root = sessions_root();
     let dir = root.join(id);
     if std::fs::symlink_metadata(&dir).is_err() {
-        return Err(format!("session not found: {id}"));
+        return Err(AppError::legacy(format!("session not found: {id}")));
     }
     let canonical_root = root
         .canonicalize()
-        .map_err(|e| format!("app data unavailable: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("app data unavailable: {e}")))?;
     validated_session_dir(&dir, &canonical_root)
 }
 
 /// Delete a session directory (Reports page cleanup).
-pub fn delete_session(id: &str) -> Result<(), String> {
+pub fn delete_session(id: &str) -> Result<(), AppError> {
     // refuse anything that doesn't look like a session id (path safety)
     let checked = checked_session_dir(id)?;
     let root = sessions_root();
     let canonical_root = root
         .canonicalize()
-        .map_err(|e| format!("app data unavailable: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("app data unavailable: {e}")))?;
     // fresh re-check right before removal; a directory swapped for a
     // junction while the first check ran is refused, never traversed
     let fresh = validated_session_dir(&root.join(id), &canonical_root)?;
     if fresh != checked {
-        return Err("session changed during delete, refusing".into());
+        return Err(AppError::legacy("session changed during delete, refusing"));
     }
-    fs::remove_dir_all(&fresh).map_err(|e| format!("cannot delete: {e}"))
+    fs::remove_dir_all(&fresh).map_err(|e| AppError::legacy(format!("cannot delete: {e}")))
 }
 
 /// Delete every saved session directory (bulk cleanup from Reports).
@@ -858,7 +864,7 @@ pub fn delete_session(id: &str) -> Result<(), String> {
 /// The live writer's directory is skipped when its id is passed: deleting
 /// it mid-write would corrupt its report. The UI also disables the button
 /// while a session runs - this is the second lock.
-pub fn delete_all_sessions(root: &Path, exclude_id: Option<&str>) -> Result<Vec<String>, String> {
+pub fn delete_all_sessions(root: &Path, exclude_id: Option<&str>) -> Result<Vec<String>, AppError> {
     let mut deleted = Vec::new();
     let Ok(rd) = fs::read_dir(root) else {
         return Ok(deleted);
@@ -893,7 +899,7 @@ pub fn delete_all_sessions(root: &Path, exclude_id: Option<&str>) -> Result<Vec<
 }
 
 /// Full path of a session dir (for "open folder").
-pub fn session_dir(id: &str) -> Result<String, String> {
+pub fn session_dir(id: &str) -> Result<String, AppError> {
     let dir = checked_session_dir(id)?;
     Ok(dir.to_string_lossy().to_string())
 }
@@ -945,7 +951,7 @@ pub struct FriendlyFinding {
     pub severity: String,
 }
 
-pub fn friendly_report(id: &str) -> Result<FriendlyReport, String> {
+pub fn friendly_report(id: &str) -> Result<FriendlyReport, AppError> {
     let dir = checked_session_dir(id)?;
     Ok(friendly_report_in(&dir, id))
 }
@@ -1437,6 +1443,16 @@ mod tests {
         assert!(validate_session_id("session-2026-11-05_00000世").is_err());
         // a well-formed id that simply doesn't exist = clean error, no panic
         assert!(delete_session("session-2026-08-31_000000").is_err());
+    }
+
+    #[test]
+    fn storage_errors_preserve_legacy_fallback_text() {
+        let err = validate_session_id("not-a-session").unwrap_err();
+        assert_eq!(err.code, "invalid session id");
+        assert_eq!(err.detail, None);
+        let err = friendly_report("../evil").unwrap_err();
+        assert_eq!(err.code, "invalid session id");
+        assert_eq!(err.detail, None);
     }
 
     #[test]

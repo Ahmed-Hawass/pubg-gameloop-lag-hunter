@@ -361,7 +361,7 @@ fn cmd_scan(minutes: u64, quiet: bool, no_color: bool) -> i32 {
         Err(e) => {
             // the gate speaks machine keys; the CLI is English-only by design
             // (console code pages mangle Arabic), so map the known ones here.
-            let msg = match e.as_str() {
+            let msg = match e.code.as_str() {
                 "GAMELOOP_NOT_RUNNING" => {
                     "Game is not running inside GameLoop. Start PUBG Mobile, then scan again.".to_string()
                 }
@@ -371,7 +371,7 @@ fn cmd_scan(minutes: u64, quiet: bool, no_color: bool) -> i32 {
                 "EMULATOR_UNKNOWN" => {
                     "GameLoop runs a build this tool does not recognize yet. Update laghunter to the latest version.".to_string()
                 }
-                other => format!("Start failed: {other}"),
+                _ => format!("Start failed: {e}"),
             };
             eprintln!("{msg}");
             if !quiet {

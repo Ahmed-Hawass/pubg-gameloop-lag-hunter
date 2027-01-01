@@ -192,6 +192,37 @@ describe("App pushed dialogs", () => {
     expect(await screen.findByText(en.scanIdleStart)).toBeTruthy();
   });
 
+  it("a structured mid-startup stop code stays quiet too", async () => {
+    const user = userEvent.setup();
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    apiMock.sessionStart.mockRejectedValue({
+      code: "SESSION_STOPPED_DURING_START",
+      detail: null,
+    });
+    apiMock.getState.mockResolvedValue({ status: "idle", ui: null });
+    await user.click(screen.getByText(en.scanIdleStart));
+    await waitFor(() => {
+      expect(apiMock.getState).toHaveBeenCalled();
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
+    expect(await screen.findByText(en.scanIdleStart)).toBeTruthy();
+  });
+
+  it("a structured start failure shows translated copy without technical detail", async () => {
+    const user = userEvent.setup();
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    apiMock.sessionStart.mockRejectedValue({
+      code: "SESSION_ALREADY_RUNNING",
+      detail: "start gate saw an active writer",
+    });
+    await user.click(screen.getByText(en.scanIdleStart));
+    expect(await screen.findByText(en.errors.SESSION_ALREADY_RUNNING)).toBeTruthy();
+    expect(screen.queryByText(/active writer/)).toBeNull();
+  });
+
   it("X hides to the tray instead of quitting (even mid-scan)", async () => {
     const user = userEvent.setup();
     boot({
@@ -577,6 +608,21 @@ describe("App pushed dialogs", () => {
     document.documentElement.style.removeProperty("--accent-hover");
     document.documentElement.style.removeProperty("--accent-pressed");
     delete document.documentElement.dataset.backdrop;
+  });
+
+  it("a structured settings failure shows the translated settings message", async () => {
+    const user = userEvent.setup();
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    await user.click(screen.getByRole("button", { name: en.settings }));
+    const group = await screen.findByRole("radiogroup", { name: en.theme });
+    apiMock.setTheme.mockRejectedValueOnce({
+      code: "SETTINGS_WRITE_FAILED",
+      detail: "cannot write temp: access denied",
+    });
+    await user.click(within(group).getByRole("radio", { name: en.themeLight }));
+    expect(await screen.findByText(en.errors.SETTINGS_WRITE_FAILED)).toBeTruthy();
+    expect(screen.queryByText(/access denied/)).toBeNull();
   });
 
   it("an older failed duration write never undoes the newer choice", async () => {

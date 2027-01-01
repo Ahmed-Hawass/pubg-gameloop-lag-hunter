@@ -1,0 +1,426 @@
+{
+  "commands": [
+    "announce_update",
+    "apply_pagefile_settings",
+    "cancel_update_download",
+    "check_update",
+    "cleanup_history",
+    "clock_hour12",
+    "delete_all_sessions",
+    "delete_session",
+    "dismiss_intro_card",
+    "download_update",
+    "end_processes",
+    "finish_background_advice",
+    "finish_game_advice",
+    "finish_onboarding",
+    "game_loop_installation_status",
+    "get_settings",
+    "get_state",
+    "get_version",
+    "load_report",
+    "log_frontend_error",
+    "log_frontend_info",
+    "open_download_folder",
+    "open_path",
+    "open_url",
+    "open_windows_panel",
+    "pagefile_settings",
+    "process_icons",
+    "ps_available",
+    "quit_app",
+    "reset_intro_cards",
+    "schedule_reboot",
+    "session_entries",
+    "session_start",
+    "session_stop",
+    "sessions_root",
+    "set_accent",
+    "set_auto_stop",
+    "set_language",
+    "set_show_unsupported",
+    "set_startup_enabled",
+    "set_startup_enabled_admin",
+    "set_theme",
+    "set_tweak",
+    "set_ui_zoom",
+    "set_window_backdrop",
+    "startup_entries",
+    "storage_clean",
+    "storage_deep_scan",
+    "storage_scan",
+    "sync_snap_overlay",
+    "system_accent_color",
+    "system_checks",
+    "system_disks",
+    "system_info",
+    "top_processes",
+    "tray_reveal",
+    "tray_set_active",
+    "tray_set_labels",
+    "tray_set_tooltip",
+    "tweak_states",
+    "update_already_announced",
+    "validate_pagefile_settings",
+    "watch_gameloop"
+  ],
+  "enums": {
+    "CardSeverity": [
+      "high",
+      "low",
+      "medium"
+    ],
+    "GameLoopInstallationStatus": [
+      "installed",
+      "not_installed",
+      "unknown"
+    ],
+    "Outcome": [
+      "clean",
+      "issues",
+      "laggy",
+      "partial"
+    ],
+    "Overall": [
+      "lag",
+      "ok",
+      "watch"
+    ],
+    "PagefileMode": [
+      "custom",
+      "off",
+      "system",
+      "unknown"
+    ],
+    "PagefileWarning": [
+      "off",
+      "small",
+      null
+    ],
+    "RowState": [
+      "disabled_gameloop_not_found",
+      "hidden",
+      "hidden_old_build",
+      "hidden_s0",
+      "hidden_ultimate",
+      "locked_policy",
+      "off",
+      "on"
+    ],
+    "SessionStatus": [
+      "finished",
+      "idle",
+      "running",
+      "stopping"
+    ],
+    "Severity": [
+      "crit",
+      "ok",
+      "warn"
+    ],
+    "StopReason": [
+      "auto_stop",
+      "gameloop_closed",
+      "manual"
+    ]
+  },
+  "structs": {
+    "AppError": [
+      "code",
+      "detail"
+    ],
+    "Bars": [
+      "cpu",
+      "disk",
+      "gpu",
+      "ram"
+    ],
+    "CleanupCategory": [
+      "bytes",
+      "id",
+      "partial"
+    ],
+    "CleanupHistory": [
+      "last_30d_bytes",
+      "last_at",
+      "last_freed_bytes"
+    ],
+    "CleanupResult": [
+      "freed_bytes",
+      "id"
+    ],
+    "CleanupScan": [
+      "categories",
+      "history"
+    ],
+    "CpuInfo": [
+      "cores",
+      "max_mhz",
+      "name",
+      "threads"
+    ],
+    "Diagnosis": [
+      "at",
+      "cause",
+      "fix",
+      "key",
+      "severity",
+      "simple",
+      "title"
+    ],
+    "DiskInfo": [
+      "bus",
+      "free_gb",
+      "media",
+      "name",
+      "size_gb"
+    ],
+    "DisplayInfo": [
+      "height",
+      "refresh_hz",
+      "scale_pct",
+      "width"
+    ],
+    "FeedEntry": [
+      "clock",
+      "kind",
+      "phase",
+      "sev"
+    ],
+    "FriendlyFinding": [
+      "fix",
+      "key",
+      "severity",
+      "simple",
+      "title"
+    ],
+    "FriendlyReport": [
+      "date",
+      "duration_sec",
+      "findings",
+      "highlights",
+      "id",
+      "lag_spikes",
+      "metrics_summary",
+      "outcome",
+      "raw_path",
+      "samples"
+    ],
+    "GpuInfo": [
+      "driver",
+      "name",
+      "vram_gb"
+    ],
+    "HighlightEntry": [
+      "clock",
+      "dur_sec",
+      "kind"
+    ],
+    "History": [
+      "cpu",
+      "disk",
+      "gpu",
+      "ram"
+    ],
+    "MetricEntry": [
+      "key",
+      "value"
+    ],
+    "PagefileDrive": [
+      "drive",
+      "free_mb",
+      "max_mb",
+      "min_mb",
+      "mode"
+    ],
+    "PagefileSettings": [
+      "automatic",
+      "drives",
+      "pending",
+      "ram_total_mb",
+      "recommended_max_mb",
+      "recommended_min_mb"
+    ],
+    "ProcessIcon": [
+      "pid",
+      "url"
+    ],
+    "RamInfo": [
+      "mem_type",
+      "speed_mhz",
+      "total_gb"
+    ],
+    "SessionEntry": [
+      "date",
+      "duration_sec",
+      "id",
+      "lag_spikes",
+      "outcome",
+      "samples"
+    ],
+    "Settings": [
+      "accent",
+      "announced_update_version",
+      "auto_stop_minutes",
+      "background_advice_done",
+      "dismissed_cards",
+      "game_advice_done",
+      "language",
+      "last_seen_gameloop_version",
+      "onboarding_done",
+      "pending_restart",
+      "previous_power_guid",
+      "show_unsupported",
+      "theme",
+      "ui_zoom_pct",
+      "version",
+      "win_maximized",
+      "win_rect"
+    ],
+    "SpikeMark": [
+      "kind",
+      "offset_ms"
+    ],
+    "StartupEntry": [
+      "enabled",
+      "icon_url",
+      "id",
+      "locked",
+      "name"
+    ],
+    "StatusPayload": [
+      "status",
+      "stop_reason",
+      "ui"
+    ],
+    "SystemChecks": [
+      "game_dvr_enabled",
+      "laptop",
+      "memory_integrity_off",
+      "memory_integrity_pending",
+      "memory_integrity_supported",
+      "on_ac",
+      "pagefile_mb",
+      "pagefile_mode",
+      "pagefile_ok",
+      "pagefile_pending",
+      "power_name",
+      "power_ok",
+      "storage_sense",
+      "vt_enabled"
+    ],
+    "SystemIdentity": [
+      "directx",
+      "manufacturer",
+      "model",
+      "os_caption",
+      "os_release"
+    ],
+    "SystemInfo": [
+      "cpu",
+      "disks",
+      "display",
+      "gpu_counters",
+      "gpus",
+      "powershell_available",
+      "ram",
+      "ram_gb",
+      "system"
+    ],
+    "Thresholds": [
+      "avail_mem_floor_mb",
+      "cpu_saturation_pct",
+      "disk_busy_pct",
+      "disk_queue_len",
+      "gpu_clock_floor_pct",
+      "gpu_temp_crit_c",
+      "gpu_temp_warn_c",
+      "hard_faults_per_sec",
+      "proc_perf_floor_pct",
+      "proc_perf_load_gate",
+      "spike_cpu_drop_pct",
+      "spike_sustained_sec"
+    ],
+    "TopProcess": [
+      "display_key",
+      "display_name",
+      "kind",
+      "name",
+      "pid",
+      "pids",
+      "ram_mb"
+    ],
+    "TopProcesses": [
+      "processes"
+    ],
+    "TweakResult": [
+      "id",
+      "previous",
+      "value",
+      "verified"
+    ],
+    "TweakStates": [
+      "emulator_updated",
+      "emulator_version",
+      "fso_disabled",
+      "game_dvr_enabled",
+      "game_mode",
+      "gpu_high_perf",
+      "memory_integrity",
+      "mouse_accel_off",
+      "power_high_perf",
+      "storage_sense",
+      "windowed_game_opt"
+    ],
+    "UiState": [
+      "auto_stop_sec",
+      "bars",
+      "diagnoses",
+      "elapsed_sec",
+      "emulator",
+      "feed",
+      "game_running",
+      "game_visible",
+      "history",
+      "issue_kinds",
+      "lag_count",
+      "overall",
+      "samples_count",
+      "session",
+      "spikes",
+      "started_at",
+      "time",
+      "v"
+    ],
+    "UpdateInfo": [
+      "asset_name",
+      "asset_url",
+      "notes_ar",
+      "notes_en",
+      "notes_url",
+      "sums_url",
+      "version"
+    ]
+  },
+  "tagged": {
+    "CleanupProgress": {
+      "category": [
+        "id",
+        "index",
+        "total"
+      ]
+    },
+    "DownloadEvent": {
+      "done": [
+        "path"
+      ],
+      "failed": [
+        "reason"
+      ],
+      "progress": [
+        "downloaded",
+        "total"
+      ]
+    }
+  }
+}

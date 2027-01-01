@@ -5,6 +5,7 @@ pub mod diagnoser;
 pub mod display_names;
 pub mod elevate;
 pub mod emulator;
+pub mod error;
 pub mod icons;
 pub mod logging;
 pub mod prockill;

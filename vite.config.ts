@@ -43,10 +43,10 @@ export default defineConfig({
       // coverage floor: a change that drops below these fails the suite,
       // so the safety net can only grow, never shrink silently
       thresholds: {
-        statements: 65,
-        branches: 60,
-        functions: 45,
-        lines: 65,
+        statements: 78,
+        branches: 73,
+        functions: 62,
+        lines: 80,
       },
     },
   },

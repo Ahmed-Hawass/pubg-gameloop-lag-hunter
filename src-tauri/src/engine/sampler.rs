@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use super::error::AppError;
 use super::types::{GpuSample, ProcInfo, Sample};
 
 #[cfg(windows)]
@@ -1041,8 +1042,9 @@ fn presence_from_evidence(names: &[String], reg: &super::emulator::RegistrySnaps
 
 /// Read process and registry evidence exactly once for Start Scan. Unlike
 /// the idle watcher, a failed process query must not look like "not installed".
-pub fn start_detection_snapshot() -> Result<StartDetectionSnapshot, String> {
-    let processes = query_all_process_entries()?;
+pub fn start_detection_snapshot() -> Result<StartDetectionSnapshot, AppError> {
+    let processes = query_all_process_entries()
+        .map_err(|e| AppError::with_detail("GAMELOOP_DETECTION_FAILED", e))?;
     let process_names: Vec<String> = processes
         .iter()
         .map(|process| process.name.clone())
@@ -1059,13 +1061,14 @@ pub fn start_detection_snapshot() -> Result<StartDetectionSnapshot, String> {
     })
 }
 
-pub fn probe_installation_status() -> Result<super::emulator::InstallationStatus, String> {
+pub fn probe_installation_status() -> Result<super::emulator::InstallationStatus, AppError> {
     let reg = super::emulator::read_snapshot();
     let registry_status = super::emulator::installation_status(&reg);
     if registry_status == super::emulator::InstallationStatus::Installed {
         return Ok(registry_status);
     }
-    let processes = query_all_process_entries()?;
+    let processes = query_all_process_entries()
+        .map_err(|e| AppError::with_detail("GAMELOOP_INSTALL_STATUS_UNKNOWN", e))?;
     Ok(installation_status_with_live_processes(&reg, &processes))
 }
 
@@ -1117,9 +1120,10 @@ fn process_path_confirms_name(name: &str, path: &str) -> bool {
 /// Every process name on the box (unfiltered): the presence scan above.
 /// Query failures stay explicit so Start Scan cannot turn them into an
 /// "uninstalled" result; callers such as the idle watcher may fail soft.
-pub fn query_all_proc_names() -> Result<Vec<String>, String> {
+pub fn query_all_proc_names() -> Result<Vec<String>, AppError> {
     query_all_process_entries()
         .map(|processes| processes.into_iter().map(|process| process.name).collect())
+        .map_err(|e| AppError::with_detail("GAMELOOP_DETECTION_FAILED", e))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

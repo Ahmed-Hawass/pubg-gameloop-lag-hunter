@@ -13,7 +13,7 @@ import { Dialog, EmptyState } from "../components/components";
 import { PageIntro } from "../components/sections";
 import { useIntervalTick, BACKSTOP_POLL_MS } from "../useIntervalTick";
 import { api, type StartupEntry } from "../bridge";
-import { errorDialog, toErrorBody, type Notice } from "../errors";
+import { errorDialog, isCancelled, normalizeError, toErrorBody, type Notice } from "../errors";
 import { useLang } from "../i18n";
 import { useModalSignal, useYieldToAppDialog } from "./tools/useModalSignals";
 
@@ -91,11 +91,11 @@ export function StartupSection(props: {
   useIntervalTick(active, BACKSTOP_POLL_MS, () => void load(true));
 
   const failNotice = (e: unknown) => {
-    const raw = typeof e === "string" ? e : String(e);
+    const raw = normalizeError(e);
     // a dismissed system prompt is a choice, not a failure (the same
-    // exact-"cancelled" contract as the tweaks): repaint the truth
-    // silently, never a scary dialog for a deliberate No
-    if (raw === "cancelled") {
+    // exact-cancellation contract as the tweaks, string or structured):
+    // repaint the truth silently, never a scary dialog for a deliberate No
+    if (isCancelled(e)) {
       void load(true);
       return;
     }

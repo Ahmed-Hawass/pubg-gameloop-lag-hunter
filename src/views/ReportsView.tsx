@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Clock, FileText, FileWarning, Folder, RotateCw, Trash2 } from "lucide-react";
 import { Button, Dialog, EmptyState, NoteCard, Tip, diagnosisIcon, APP_DIALOG_OPEN_EVENT } from "../components/components";
 import { api, type FriendlyReport, type SessionEntry } from "../bridge";
-import { errorDialog, toErrorBody } from "../errors";
+import { errorDialog, normalizeError, toErrorBody } from "../errors";
 import { useLang } from "../i18n";
 import { useHour12 } from "../useHour12";
 import { formatClockTime, formatStoredDate } from "../clock";
@@ -116,7 +116,7 @@ export function ReportsView(props: {
       })
       .catch((e) => {
         if (seq !== listSeqRef.current) return;
-        setLoadFailed(typeof e === "string" ? e : String(e));
+        setLoadFailed(normalizeError(e));
       });
   };
 
@@ -124,7 +124,7 @@ export function ReportsView(props: {
       at render time (known codes get their copy via errorDialog, novel
       failures the localized unknown-error body with the raw technical line) */
   const actionFailed = (e: unknown) => {
-    setNotice({ kind: "error", raw: typeof e === "string" ? e : String(e) });
+    setNotice({ kind: "error", raw: normalizeError(e) });
   };
 
   // mount-time fetch only; the visibility effect and the deep-link below

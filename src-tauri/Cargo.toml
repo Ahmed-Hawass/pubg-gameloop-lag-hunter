@@ -25,8 +25,8 @@ tauri-build = { version = "2.6.3", features = [] }
 
 [dependencies]
 # tray-icon: the notification-area icon (module tray.rs). Not a default
-# feature of tauri, and the app is built without it today only because the
-# window WAS the app - the tray is what makes hiding to the icon honest.
+# feature of tauri; it powers the open, quick-scan, and exit menu while the
+# window hides to the icon.
 # image-png: decode the two baked tray variants (gray idle, green busy)
 # from PNG bytes - same pure-Rust codec family as the icons module.
 tauri = { version = "2.11.3", features = ["tray-icon", "image-png"] }

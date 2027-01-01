@@ -12,7 +12,7 @@ import { Button, Dialog, EmptyState } from "../components/components";
 import { PageIntro } from "../components/sections";
 import { useIntervalTick } from "../useIntervalTick";
 import { api, type TopProcess, type TopProcesses } from "../bridge";
-import { errorDialog, toErrorBody, type Notice } from "../errors";
+import { errorDialog, normalizeError, toErrorBody, type Notice } from "../errors";
 import { useLang } from "../i18n";
 import { useModalSignal, useYieldToAppDialog } from "./tools/useModalSignals";
 
@@ -93,7 +93,7 @@ export function ProcessesView(props: { active: boolean }) {
       // verify by re-read: the forced refresh shows the kill result
       await load(false, true);
     } catch (e) {
-      const raw = typeof e === "string" ? e : String(e);
+      const raw = normalizeError(e);
       const d = errorDialog(raw, t.errors, {
         somethingWrong: t.dialog.somethingWrong,
         scanNeedsGame: t.dialog.scanNeedsGame,

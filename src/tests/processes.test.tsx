@@ -245,6 +245,27 @@ describe("ProcessesView", () => {
     await screen.findByText(en.errors.PROCESS_ACCESS_DENIED);
   });
 
+  it("structured kill failures show translated copy without technical detail", async () => {
+    const user = userEvent.setup();
+    apiMock.topProcesses.mockResolvedValue(answer);
+    apiMock.getSettings.mockResolvedValue(settings());
+    apiMock.endProcesses.mockRejectedValue({
+      code: "PROCESS_ACCESS_DENIED",
+      detail: "open denied: pid=1 os=5",
+    });
+    render(React.createElement(ProcessesView, { active: false }));
+    await screen.findByText("chrome");
+    await user.click(screen.getAllByText(en.endTask)[0]);
+    await screen.findByText(en.endConfirmTitle("chrome"));
+    await user.click(
+      within(screen.getByText(en.endConfirmTitle("chrome")).closest(".dialog-box")!).getByText(
+        en.endTask,
+      ),
+    );
+    await screen.findByText(en.errors.PROCESS_ACCESS_DENIED);
+    expect(screen.queryByText(/os=5/)).toBeNull();
+  });
+
   it("a grouped app counts its members in the confirm, not on the row", async () => {
     const user = userEvent.setup();
     apiMock.topProcesses.mockResolvedValue({

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::detector::Detector;
 use super::diagnoser::build_ui_state;
+use super::error::AppError;
 use super::sampler;
 use super::storage::SessionWriter;
 use super::types::{
@@ -76,7 +77,7 @@ struct SessionInner {
     stop_reason: Option<StopReason>,
     /// The writer's own stop outcome, replayed to every caller that joined
     /// the same finish (report path or finalize error). Cleared on start.
-    finalize_result: Option<Result<Option<String>, String>>,
+    finalize_result: Option<Result<Option<String>, AppError>>,
     writer: Option<SessionWriter>,
     /// rolling window: last ~300 ticks for detector + UI (RAM-bounded)
     samples: Vec<Sample>,
@@ -219,7 +220,7 @@ impl Engine {
     pub fn delete_all_sessions_guarded(
         &self,
         exclude_id: Option<&str>,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, AppError> {
         let _fs = self.fs_guard.lock().unwrap_or_else(|p| p.into_inner());
         let live = self.live_session_id();
         let mut excluded = live;
@@ -232,10 +233,10 @@ impl Engine {
     /// Delete one saved session while holding the same filesystem guard as
     /// start() and bulk deletion. A live writer is refused by the engine,
     /// regardless of what the frontend requested.
-    pub fn delete_session_guarded(&self, id: &str) -> Result<(), String> {
+    pub fn delete_session_guarded(&self, id: &str) -> Result<(), AppError> {
         let _fs = self.fs_guard.lock().unwrap_or_else(|p| p.into_inner());
         if self.live_session_id().as_deref() == Some(id) {
-            return Err("SESSION_RUNNING".into());
+            return Err(AppError::new("SESSION_RUNNING"));
         }
         super::storage::delete_session(id)
     }
@@ -245,20 +246,20 @@ impl Engine {
     /// sends a bounded value - see MAX_SESSION_SECS in lib.rs).
     /// Returns the session generation (guards/timers use it to self-retire).
     /// Requires GameLoop to be running - the tool measures the game, not the desktop.
-    pub fn start(&self, auto_stop_secs: Option<u64>) -> Result<u32, String> {
+    pub fn start(&self, auto_stop_secs: Option<u64>) -> Result<u32, AppError> {
         let _t = super::logging::timed("session start");
         if self.shutdown_requested.load(Ordering::SeqCst) {
-            return Err("APP_SHUTTING_DOWN".into());
+            return Err(AppError::new("APP_SHUTTING_DOWN"));
         }
         {
             let st = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if st.status == SessionStatus::Running {
-                return Err("SESSION_ALREADY_RUNNING".into());
+                return Err(AppError::new("SESSION_ALREADY_RUNNING"));
             }
             // finalize is still flushing files - a start here would race it
             // for the same writer and corrupt the session being written
             if st.status == SessionStatus::Stopping {
-                return Err("SESSION_STOPPING".into());
+                return Err(AppError::new("SESSION_STOPPING"));
             }
         }
 
@@ -270,13 +271,13 @@ impl Engine {
                 super::logging::error(&format!(
                     "start blocked: GameLoop detection failed: {error}"
                 ));
-                return Err(format!("GAMELOOP_DETECTION_FAILED: {error}"));
+                return Err(error);
             }
         };
         if let Some(code) = start_gate_error(detection.presence, detection.installation) {
             super::logging::info(&format!("start blocked: {code}"));
             super::logging::info(&detection.evidence);
-            return Err(code.into());
+            return Err(AppError::new(code));
         }
 
         // machine profile per session → dynamic thresholds. RAM + disk count
@@ -303,7 +304,7 @@ impl Engine {
         };
         let thresholds = Thresholds::for_machine(profile);
         if self.shutdown_requested.load(Ordering::SeqCst) {
-            return Err("APP_SHUTTING_DOWN".into());
+            return Err(AppError::new("APP_SHUTTING_DOWN"));
         }
         if let Ok(mut t) = self.total_mem_mb.write() {
             *t = total_mem;
@@ -329,13 +330,13 @@ impl Engine {
         let fs_guard = self.fs_guard.lock().unwrap_or_else(|p| p.into_inner());
         let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if st.status == SessionStatus::Running {
-            return Err("SESSION_ALREADY_RUNNING".into());
+            return Err(AppError::new("SESSION_ALREADY_RUNNING"));
         }
         if st.status == SessionStatus::Stopping {
-            return Err("SESSION_STOPPING".into());
+            return Err(AppError::new("SESSION_STOPPING"));
         }
         if self.shutdown_requested.load(Ordering::SeqCst) {
-            return Err("APP_SHUTTING_DOWN".into());
+            return Err(AppError::new("APP_SHUTTING_DOWN"));
         }
         // reset per-session state
         st.samples.clear();
@@ -420,7 +421,7 @@ impl Engine {
         {
             let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if st.status != SessionStatus::Running {
-                return Err("SESSION_STOPPED_DURING_START".into());
+                return Err(AppError::new("SESSION_STOPPED_DURING_START"));
             }
             if let Some((gr, mem)) = gpu_max {
                 st.detector.set_gpu_max(gr, mem);
@@ -466,7 +467,7 @@ impl Engine {
         if self.shutdown_requested.load(Ordering::SeqCst) {
             running.store(false, Ordering::SeqCst);
             let _ = self.stop_with_reason(StopReason::Manual);
-            return Err("APP_SHUTTING_DOWN".into());
+            return Err(AppError::new("APP_SHUTTING_DOWN"));
         }
 
         Ok(gen)
@@ -485,7 +486,7 @@ impl Engine {
     }
 
     /// Stop the session; finalize files and return the report path.
-    pub fn stop(&self) -> Result<Option<String>, String> {
+    pub fn stop(&self) -> Result<Option<String>, AppError> {
         self.stop_with_reason(StopReason::Manual)
     }
 
@@ -497,7 +498,7 @@ impl Engine {
     /// path, or the finalize error). An early `Ok(None)` for a concurrent
     /// caller is how the CLI used to exit mid-finalize and kill the report
     /// with it - auto-stop and GameLoop-close both lost theirs.
-    pub fn stop_with_reason(&self, reason: StopReason) -> Result<Option<String>, String> {
+    pub fn stop_with_reason(&self, reason: StopReason) -> Result<Option<String>, AppError> {
         let _t = super::logging::timed_with("session stop", 3_000);
         super::logging::info(&format!("session stop: reason={reason:?}"));
         {
@@ -685,7 +686,7 @@ impl Engine {
                 .writer
                 .as_mut()
                 .map(|w| w.append_sample(&s))
-                .unwrap_or_else(|| Err("session writer missing".into()));
+                .unwrap_or_else(|| Err(AppError::legacy("session writer missing")));
             match sample_result {
                 Ok(()) => st.samples_total += 1,
                 Err(e) => {
@@ -1400,11 +1401,45 @@ mod tests {
         // None on a machine without GameLoop, so the first gate should
         // already refuse - but if it somehow passed (game running on the
         // CI box), the second-gate re-check must still refuse
-        let res = eng.start(Some(60));
-        assert!(res.is_err());
+        let err = eng.start(Some(60)).unwrap_err();
+        assert_eq!(err.code, "SESSION_ALREADY_RUNNING");
+        assert_eq!(err.detail, None);
         // status must still be Running - nothing was reset
         let st = eng.state.lock().unwrap_or_else(|p| p.into_inner());
         assert!(st.status == SessionStatus::Running);
+    }
+
+    #[test]
+    fn start_refusals_carry_machine_codes() {
+        let eng = Engine::new();
+        {
+            let mut st = eng.state.lock().unwrap_or_else(|p| p.into_inner());
+            st.status = SessionStatus::Stopping;
+        }
+        let err = eng.start(Some(60)).unwrap_err();
+        assert_eq!(err.code, "SESSION_STOPPING");
+        assert_eq!(err.detail, None);
+        {
+            let mut st = eng.state.lock().unwrap_or_else(|p| p.into_inner());
+            st.status = SessionStatus::Idle;
+        }
+        eng.shutdown_requested.store(true, Ordering::SeqCst);
+        let err = eng.start(Some(60)).unwrap_err();
+        assert_eq!(err.code, "APP_SHUTTING_DOWN");
+        assert_eq!(err.detail, None);
+    }
+
+    #[test]
+    fn delete_refuses_live_session_with_machine_code() {
+        let eng = Engine::new();
+        {
+            let mut st = eng.state.lock().unwrap_or_else(|p| p.into_inner());
+            st.status = SessionStatus::Running;
+            st.session_id = Some("session-live".into());
+        }
+        let err = eng.delete_session_guarded("session-live").unwrap_err();
+        assert_eq!(err.code, "SESSION_RUNNING");
+        assert_eq!(err.detail, None);
     }
 
     /// The reader-leak fix (per-session running flags): a stopped session's
@@ -1517,16 +1552,17 @@ mod tests {
             "waiter returned before the finalize resolved"
         );
         // the writer side (simulated): finalize fails
+        let failed = AppError::with_detail("SESSION_WRITE_FAILED", "write summary: denied");
         {
             let mut st = eng.state.lock().unwrap_or_else(|p| p.into_inner());
             st.status = SessionStatus::Finished;
-            st.finalize_result = Some(Err("write summary: denied".into()));
+            st.finalize_result = Some(Err(failed.clone()));
         }
         eng.state_cv.notify_all();
         let got = rx
             .recv_timeout(Duration::from_secs(5))
             .expect("waiter got a result");
-        assert_eq!(got, Err("write summary: denied".to_string()));
+        assert_eq!(got, Err(failed));
         assert_eq!(eng.status(), SessionStatus::Finished);
         waiter.join().expect("waiter thread lives");
     }
@@ -1550,11 +1586,11 @@ mod tests {
         );
         {
             let mut st = eng.state.lock().unwrap_or_else(|p| p.into_inner());
-            st.finalize_result = Some(Err("write summary: denied".into()));
+            st.finalize_result = Some(Err(AppError::legacy("write summary: denied")));
         }
         assert_eq!(
             eng.stop(),
-            Err("write summary: denied".into()),
+            Err(AppError::legacy("write summary: denied")),
             "a failed finalize replays its error, never a silent Ok"
         );
     }

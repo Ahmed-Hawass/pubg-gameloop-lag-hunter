@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpRight, FolderOpen, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api, saveDialog, type UpdateInfo } from "../bridge";
 import { useLang } from "../i18n";
-import { errorDialog } from "../errors";
+import { errorDialog, isCancelled, normalizeError } from "../errors";
 import { formatSweepBytes } from "../views/tools/summary";
 
 type Phase =
@@ -217,11 +217,12 @@ export function UpdateModal(props: {
       setPhase({ kind: "done", path: finalPath });
     } catch (e) {
       downloadingRef.current = false;
-      const reason = typeof e === "string" ? e : String(e);
+      const reason = normalizeError(e);
       // exact match, not a substring: the backend rejects a cancelled
-      // download with precisely "cancelled" - a real failure message that
-      // merely CONTAINS the word must still land on the error card
-      if (reason === "cancelled") {
+      // download with precisely "cancelled" (legacy string or structured
+      // code) - a real failure message that merely CONTAINS the word must
+      // still land on the error card
+      if (isCancelled(e)) {
         close(); // user cancelled - treat as a clean close, no error card
         return;
       }
@@ -247,7 +248,7 @@ export function UpdateModal(props: {
   /** a side action failed: say so on this modal, in the app's language */
   const sideActionFailed = (e: unknown) => {
     if (closedRef.current) return;
-    const raw = typeof e === "string" ? e : String(e);
+    const raw = normalizeError(e);
     setActionError(
       errorDialog(raw, t.errors, {
         somethingWrong: t.dialog.somethingWrong,

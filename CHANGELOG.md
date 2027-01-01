@@ -9,6 +9,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 - Page File drive selection now uses a soft accent fill, and its size fields keep a subtler border.
 
+### Fixed
+- When GameLoop closes during a scan, the dialog explaining that it closed now appears instead of the session ending without a message.
+- A failed settings save now shows a translated explanation with a retry hint instead of a raw technical message.
+
+### Security
+- Startup program entries now send only the icon image to the interface, never the program's file path.
+
 ## [2.1.1] - 2027-01-01
 
 ### Fixed

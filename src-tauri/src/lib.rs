@@ -6,8 +6,12 @@ pub mod engine;
 pub mod snap_overlay;
 pub mod tray;
 
+#[cfg(test)]
+mod contract;
+
 use std::time::Duration;
 
+use engine::error::AppError;
 use engine::session::{self, Engine};
 use engine::types::{SessionStatus, StopReason, UiState};
 
@@ -74,30 +78,35 @@ fn watch_gameloop(app: tauri::AppHandle) {
 // the async runtime; the UI stays alive no matter how slow the query.
 
 #[tauri::command]
-async fn system_info() -> Result<engine::system::SystemInfo, String> {
+async fn system_info() -> Result<engine::system::SystemInfo, AppError> {
     let _t = engine::logging::timed("ipc: system_info");
     engine::system::system_info_async("system-page").await
 }
 
 #[tauri::command]
-async fn system_disks() -> Result<Vec<engine::system::DiskInfo>, String> {
+async fn system_disks() -> Result<Vec<engine::system::DiskInfo>, AppError> {
     let _t = engine::logging::timed("ipc: system_disks");
     engine::system::system_disks_async("system-page").await
 }
 
 #[tauri::command]
-async fn game_loop_installation_status() -> Result<engine::emulator::InstallationStatus, String> {
+async fn game_loop_installation_status() -> Result<engine::emulator::InstallationStatus, AppError> {
     let _t = engine::logging::timed("ipc: game_loop_installation_status");
     let res = tauri::async_runtime::spawn_blocking(engine::sampler::probe_installation_status)
         .await
-        .map_err(|e| format!("GameLoop installation task failed: {e}"))
+        .map_err(|e| {
+            AppError::with_detail(
+                "GAMELOOP_INSTALL_STATUS_UNKNOWN",
+                format!("GameLoop installation task failed: {e}"),
+            )
+        })
         .and_then(|r| r);
     log_err("game_loop_installation_status", &res);
     res
 }
 
 #[tauri::command]
-async fn top_processes(force: bool) -> Result<engine::system::TopProcesses, String> {
+async fn top_processes(force: bool) -> Result<engine::system::TopProcesses, AppError> {
     let _t = engine::logging::timed("ipc: top_processes");
     // first call on a run pays a PowerShell spawn - blocking pool, never the
     // async runtime. force=true (manual refresh button) pays it every time
@@ -105,16 +114,16 @@ async fn top_processes(force: bool) -> Result<engine::system::TopProcesses, Stri
     if force {
         tauri::async_runtime::spawn_blocking(engine::system::top_processes_fresh)
             .await
-            .map_err(|e| format!("top processes task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("top processes task failed: {e}")))?
     } else {
         tauri::async_runtime::spawn_blocking(engine::system::top_processes_cached)
             .await
-            .map_err(|e| format!("top processes task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("top processes task failed: {e}")))?
     }
 }
 
 #[tauri::command]
-async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, String> {
+async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, AppError> {
     let _t = engine::logging::timed("ipc: system_checks");
     // same contract as top_processes: force=true (manual refresh button)
     // pays a fresh PowerShell spawn and warms the cache; the silent poll
@@ -122,11 +131,11 @@ async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, Stri
     if force {
         tauri::async_runtime::spawn_blocking(engine::system::system_checks_fresh)
             .await
-            .map_err(|e| format!("system checks task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("system checks task failed: {e}")))?
     } else {
         tauri::async_runtime::spawn_blocking(engine::system::system_checks_cached)
             .await
-            .map_err(|e| format!("system checks task failed: {e}"))?
+            .map_err(|e| AppError::legacy(format!("system checks task failed: {e}")))?
     }
 }
 
@@ -136,11 +145,16 @@ async fn system_checks(force: bool) -> Result<engine::system::SystemChecks, Stri
 /// (no silent elevation); only real failures after attempts are logged
 /// like every command failure.
 #[tauri::command]
-async fn end_processes(pids: Vec<u32>) -> Result<(), String> {
+async fn end_processes(pids: Vec<u32>) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: end_processes");
     let res = tauri::async_runtime::spawn_blocking(move || engine::prockill::end_processes(&pids))
         .await
-        .map_err(|e| format!("end process task failed: {e}"))
+        .map_err(|e| {
+            AppError::with_detail(
+                "PROCESS_KILL_FAILED",
+                format!("end process task failed: {e}"),
+            )
+        })
         .and_then(|r| r);
     // "cancelled" has no meaning here (no UAC in this path): every Err
     // is a real outcome worth one log line for user reports.
@@ -194,7 +208,7 @@ async fn startup_entries() -> Vec<engine::startup::StartupEntry> {
 async fn set_startup_enabled(
     id: String,
     enabled: bool,
-) -> Result<Vec<engine::startup::StartupEntry>, String> {
+) -> Result<Vec<engine::startup::StartupEntry>, AppError> {
     let _t = engine::logging::timed("ipc: set_startup_enabled");
     let res = tauri::async_runtime::spawn_blocking(move || {
         Ok(with_startup_icons(engine::startup::set_startup_enabled(
@@ -202,7 +216,12 @@ async fn set_startup_enabled(
         )?))
     })
     .await
-    .map_err(|e| format!("startup flip task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(
+            "STARTUP_WRITE_FAILED",
+            format!("startup flip task failed: {e}"),
+        )
+    })?;
     log_err("set_startup_enabled", &res);
     res
 }
@@ -218,16 +237,16 @@ async fn set_startup_enabled(
 async fn set_startup_enabled_admin(
     id: String,
     enabled: bool,
-) -> Result<Vec<engine::startup::StartupEntry>, String> {
+) -> Result<Vec<engine::startup::StartupEntry>, AppError> {
     let _t = engine::logging::timed("ipc: set_startup_enabled_admin");
     let res = tauri::async_runtime::spawn_blocking(move || {
-        let (source, name) =
-            engine::startup::parse_entry_id(&id).ok_or_else(|| "STARTUP_UNKNOWN_ID".to_string())?;
+        let (source, name) = engine::startup::parse_entry_id(&id)
+            .ok_or_else(|| AppError::new("STARTUP_UNKNOWN_ID"))?;
         let fresh = engine::startup::startup_list();
         let entry = fresh
             .iter()
             .find(|e| e.id == id)
-            .ok_or_else(|| "STARTUP_UNKNOWN_ID".to_string())?;
+            .ok_or_else(|| AppError::new("STARTUP_UNKNOWN_ID"))?;
         if entry.locked {
             let code = engine::elevate::elevate_startup_unlock(source.as_str(), &name)?;
             engine::elevate::map_exit_code(code)?;
@@ -237,7 +256,12 @@ async fn set_startup_enabled_admin(
         )?))
     })
     .await
-    .map_err(|e| format!("startup admin flip task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(
+            "STARTUP_WRITE_FAILED",
+            format!("startup admin flip task failed: {e}"),
+        )
+    })?;
     log_err("set_startup_enabled_admin", &res);
     res
 }
@@ -272,21 +296,24 @@ async fn tweak_states() -> engine::system::TweakStates {
 }
 
 #[tauri::command]
-async fn set_tweak(id: String, value: u32) -> Result<engine::tweaks::TweakResult, String> {
+async fn set_tweak(id: String, value: u32) -> Result<engine::tweaks::TweakResult, AppError> {
     let _t = engine::logging::timed("ipc: set_tweak");
     // a registry write must never stall the UI: blocking pool like the rest
     let res = tauri::async_runtime::spawn_blocking(move || engine::tweaks::set_tweak(&id, value))
         .await
-        .map_err(|e| format!("set tweak task failed: {e}"));
+        .map_err(|e| {
+            AppError::with_detail("TWEAK_WRITE_FAILED", format!("set tweak task failed: {e}"))
+        })
+        .and_then(|r| r);
     log_err("set_tweak", &res);
-    res?
+    res
 }
 
 /// The Virtual Memory-style editor's single read: the global automatic
 /// flag plus one live state per fixed drive. SYNC like tweak_states
 /// (registry + two native calls, microseconds, in-process).
 #[tauri::command]
-fn pagefile_settings() -> Result<engine::system::PagefileSettings, String> {
+fn pagefile_settings() -> Result<engine::system::PagefileSettings, AppError> {
     engine::system::pagefile_settings()
 }
 
@@ -300,7 +327,7 @@ fn validate_pagefile_settings(
     mode: String,
     min_mb: String,
     max_mb: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, AppError> {
     engine::tweaks::validate_pagefile_settings(automatic, &drive, &mode, &min_mb, &max_mb)
 }
 
@@ -313,15 +340,16 @@ async fn apply_pagefile_settings(
     mode: String,
     min_mb: String,
     max_mb: String,
-) -> Result<engine::tweaks::TweakResult, String> {
+) -> Result<engine::tweaks::TweakResult, AppError> {
     let _t = engine::logging::timed("ipc: apply_pagefile_settings");
     let res = tauri::async_runtime::spawn_blocking(move || {
         engine::tweaks::set_pagefile_settings_parent(automatic, &drive, &mode, &min_mb, &max_mb)
     })
     .await
-    .map_err(|e| format!("set pagefile task failed: {e}"));
+    .map_err(|e| AppError::with_detail("PF_WRITE_FAILED", format!("set pagefile task failed: {e}")))
+    .and_then(|r| r);
     log_err("apply_pagefile_settings", &res);
-    res?
+    res
 }
 
 /// Storage sweep scan: measures the three quick places (user temp, system
@@ -434,7 +462,7 @@ async fn storage_deep_scan(
 async fn storage_clean(
     categories: Vec<String>,
     on_event: tauri::ipc::Channel<engine::cleanup::CleanupProgress>,
-) -> Result<Vec<engine::cleanup::CleanupResult>, String> {
+) -> Result<Vec<engine::cleanup::CleanupResult>, AppError> {
     let _t = engine::logging::timed("ipc: storage_clean");
     let res = tauri::async_runtime::spawn_blocking(move || {
         engine::cleanup::clean_selected_with(&categories, |index, total, id| {
@@ -446,7 +474,7 @@ async fn storage_clean(
         })
     })
     .await
-    .map_err(|e| format!("clean task failed: {e}"))
+    .map_err(|e| AppError::legacy(format!("clean task failed: {e}")))
     .and_then(|r| r);
     match &res {
         // success line for user reports: what ran and what it measured
@@ -469,7 +497,7 @@ async fn storage_clean(
             engine::logging::info(&format!("storage clean: {}", freed.join(" ")));
         }
         Err(e) => {
-            if e != "cancelled" {
+            if !e.is_cancelled() {
                 engine::logging::warn(&format!("ipc storage_clean failed: {e}"));
             } else {
                 // the UI stays silent by agreement (a refusal is a choice),
@@ -504,11 +532,11 @@ fn clock_hour12() -> bool {
 /// in Tools is the only caller; a refused UAC stays quiet like every
 /// other cancellation).
 #[tauri::command]
-async fn schedule_reboot() -> Result<(), String> {
+async fn schedule_reboot() -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: schedule_reboot");
     let res = tauri::async_runtime::spawn_blocking(engine::elevate::request_reboot)
         .await
-        .map_err(|e| format!("reboot task failed: {e}"));
+        .map_err(|e| AppError::legacy(format!("reboot task failed: {e}")));
     log_err("schedule_reboot", &res);
     res?
 }
@@ -517,7 +545,7 @@ async fn schedule_reboot() -> Result<(), String> {
 async fn session_start(
     app: tauri::AppHandle,
     auto_stop_secs: Option<u64>,
-) -> Result<StatusPayload, String> {
+) -> Result<StatusPayload, AppError> {
     let _t = engine::logging::timed("ipc: session_start");
     // start() runs PowerShell probes (RAM/disks on cache miss, visibility,
     // gpu clocks) + creates the session files - all blocking, all parked on
@@ -538,7 +566,7 @@ async fn session_start(
         eng.start(Some(bounded))
     })
     .await
-    .map_err(|e| format!("session start task failed: {e}"))??;
+    .map_err(|e| AppError::legacy(format!("session start task failed: {e}")))??;
     // emulator probe + liveness guard + window-visibility probe: every ~5s
     // while running. If GameLoop dies mid-session, 3 consecutive misses
     // (~15s) stop the scan. The visibility probe (a transient PowerShell call)
@@ -556,7 +584,7 @@ async fn session_start(
 }
 
 #[tauri::command]
-async fn session_stop(app: tauri::AppHandle) -> Result<StatusPayload, String> {
+async fn session_stop(app: tauri::AppHandle) -> Result<StatusPayload, AppError> {
     let _t = engine::logging::timed_with("ipc: session_stop", 3_000);
     // the stop path sleeps 600ms + reads the whole samples file back from
     // disk - genuinely blocking work, parked on the blocking pool so the
@@ -566,7 +594,7 @@ async fn session_stop(app: tauri::AppHandle) -> Result<StatusPayload, String> {
     let eng = session::init_global();
     let _report = tauri::async_runtime::spawn_blocking(move || eng.stop())
         .await
-        .map_err(|e| format!("stop task failed: {e}"))??;
+        .map_err(|e| AppError::legacy(format!("stop task failed: {e}")))??;
     // the report path is intentionally unread here: the UI loads the
     // finished session's report via load_report when the user opens it
     let _ = push_state(&app);
@@ -603,23 +631,23 @@ async fn session_entries() -> Vec<engine::storage::SessionEntry> {
 }
 
 #[tauri::command]
-async fn load_report(id: String) -> Result<engine::storage::FriendlyReport, String> {
+async fn load_report(id: String) -> Result<engine::storage::FriendlyReport, AppError> {
     let _t = engine::logging::timed("ipc: load_report");
     let res = tauri::async_runtime::spawn_blocking(move || engine::storage::friendly_report(&id))
         .await
-        .map_err(|e| format!("load report task failed: {e}"));
+        .map_err(|e| AppError::legacy(format!("load report task failed: {e}")));
     log_err("load_report", &res);
     res?
 }
 
 #[tauri::command]
-async fn delete_session(id: String) -> Result<(), String> {
+async fn delete_session(id: String) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: delete_session");
     let res = tauri::async_runtime::spawn_blocking(move || {
         session::init_global().delete_session_guarded(&id)
     })
     .await
-    .map_err(|e| format!("delete task failed: {e}"));
+    .map_err(|e| AppError::legacy(format!("delete task failed: {e}")));
     log_err("delete_session", &res);
     res?
 }
@@ -631,13 +659,13 @@ async fn delete_session(id: String) -> Result<(), String> {
 /// lock the frontend can't lose). The engine serializes this against
 /// session start, so a session born mid-delete cannot slip into the walk.
 #[tauri::command]
-async fn delete_all_sessions(exclude_id: Option<String>) -> Result<Vec<String>, String> {
+async fn delete_all_sessions(exclude_id: Option<String>) -> Result<Vec<String>, AppError> {
     let _t = engine::logging::timed("ipc: delete_all_sessions");
     let res = tauri::async_runtime::spawn_blocking(move || {
         session::init_global().delete_all_sessions_guarded(exclude_id.as_deref())
     })
     .await
-    .map_err(|e| format!("delete-all task failed: {e}"));
+    .map_err(|e| AppError::legacy(format!("delete-all task failed: {e}")));
     log_err("delete_all_sessions", &res);
     res?
 }
@@ -646,7 +674,7 @@ async fn delete_all_sessions(exclude_id: Option<String>) -> Result<Vec<String>, 
 /// the user SAW but the log never recorded is a failure we cannot debug
 /// from a user-sent log file (the open_path os-error-2 case shipped for
 /// weeks before anyone noticed it was invisible in the log).
-fn log_err<T>(cmd: &str, res: &Result<T, String>) {
+fn log_err<T, E: std::fmt::Display>(cmd: &str, res: &Result<T, E>) {
     if let Err(e) = res {
         engine::logging::warn(&format!("ipc {cmd} failed: {e}"));
     }
@@ -664,12 +692,12 @@ fn sessions_root() -> String {
 }
 
 #[tauri::command]
-async fn open_windows_panel(panel: String) -> Result<(), String> {
+async fn open_windows_panel(panel: String) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: open_windows_panel");
     let res =
         tauri::async_runtime::spawn_blocking(move || engine::system::open_windows_panel(&panel))
             .await
-            .map_err(|e| format!("open panel task failed: {e}"));
+            .map_err(|e| AppError::legacy(format!("open panel task failed: {e}")));
     log_err("open_windows_panel", &res);
     res?
 }
@@ -684,7 +712,7 @@ fn get_settings() -> engine::settings::Settings {
 }
 
 #[tauri::command]
-fn set_language(lang: String) -> Result<String, String> {
+fn set_language(lang: String) -> Result<String, AppError> {
     // update() serializes the read-modify-write: concurrent set_* commands
     // used to race on load→mutate→save and lose each other's changes
     engine::settings::update(|s| {
@@ -694,7 +722,7 @@ fn set_language(lang: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn set_theme(theme: String) -> Result<String, String> {
+fn set_theme(theme: String) -> Result<String, AppError> {
     engine::settings::update(|s| {
         s.theme = engine::settings::normalize_theme(&theme);
         s.theme.clone()
@@ -702,18 +730,10 @@ fn set_theme(theme: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn set_accent(accent: String) -> Result<String, String> {
+fn set_accent(accent: String) -> Result<String, AppError> {
     engine::settings::update(|s| {
         s.accent = engine::settings::normalize_accent(&accent);
         s.accent.clone()
-    })
-}
-
-#[tauri::command]
-fn set_sidebar_collapsed(collapsed: bool) -> Result<bool, String> {
-    engine::settings::update(|s| {
-        s.sidebar_collapsed = collapsed;
-        s.sidebar_collapsed
     })
 }
 
@@ -763,7 +783,7 @@ fn apply_window_backdrop(win: &tauri::WebviewWindow, light: bool) -> bool {
 }
 
 #[tauri::command]
-fn finish_onboarding() -> Result<(), String> {
+fn finish_onboarding() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.onboarding_done = true;
     })
@@ -773,7 +793,7 @@ fn finish_onboarding() -> Result<(), String> {
 /// EVER, the first time the app confirms the game is running. The dismissal
 /// itself is the user's click; this only records it.
 #[tauri::command]
-fn finish_game_advice() -> Result<(), String> {
+fn finish_game_advice() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.game_advice_done = true;
     })
@@ -782,7 +802,7 @@ fn finish_game_advice() -> Result<(), String> {
 /// Mark the stay-in-game advice as seen - it shows once EVER, the first time
 /// a running session measures the game window in the background.
 #[tauri::command]
-fn finish_background_advice() -> Result<(), String> {
+fn finish_background_advice() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.background_advice_done = true;
     })
@@ -794,7 +814,7 @@ fn finish_background_advice() -> Result<(), String> {
 /// survive until the user explicitly closes it. A repeated id is a
 /// no-op, never a duplicate row.
 #[tauri::command]
-fn dismiss_intro_card(id: String) -> Result<(), String> {
+fn dismiss_intro_card(id: String) -> Result<(), AppError> {
     engine::settings::update(|s| {
         engine::settings::note_dismissed_cards(&mut s.dismissed_cards, &id);
     })
@@ -804,14 +824,14 @@ fn dismiss_intro_card(id: String) -> Result<(), String> {
 /// again on its next visit. The reset itself is the user's click; this
 /// only records it, through the same serialized update as every write.
 #[tauri::command]
-fn reset_intro_cards() -> Result<(), String> {
+fn reset_intro_cards() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.dismissed_cards.clear();
     })
 }
 
 #[tauri::command]
-fn set_auto_stop(minutes: u32) -> Result<u32, String> {
+fn set_auto_stop(minutes: u32) -> Result<u32, AppError> {
     engine::settings::update(|s| {
         s.auto_stop_minutes = engine::settings::clamp_auto_stop(minutes);
         s.auto_stop_minutes
@@ -822,7 +842,7 @@ fn set_auto_stop(minutes: u32) -> Result<u32, String> {
 /// levels before sending; the engine only guards the range and hands
 /// the stored value back, like every other set_* command.
 #[tauri::command]
-fn set_ui_zoom(pct: u32) -> Result<u32, String> {
+fn set_ui_zoom(pct: u32) -> Result<u32, AppError> {
     engine::settings::update(|s| {
         s.ui_zoom_pct = engine::settings::clamp_ui_zoom(pct);
         s.ui_zoom_pct
@@ -832,7 +852,7 @@ fn set_ui_zoom(pct: u32) -> Result<u32, String> {
 /// Persist the show-unsupported-rows preference (Tools reveals rows the
 /// machine cannot run, greyed with their translated reason).
 #[tauri::command]
-fn set_show_unsupported(show: bool) -> Result<bool, String> {
+fn set_show_unsupported(show: bool) -> Result<bool, AppError> {
     engine::settings::update(|s| {
         s.show_unsupported = show;
         s.show_unsupported
@@ -847,12 +867,12 @@ fn set_show_unsupported(show: bool) -> Result<bool, String> {
 /// The IPC thread never blocks - the HTTP call is parked on the blocking
 /// pool (GitHub latency, offline machines, proxy timeouts).
 #[tauri::command]
-async fn check_update() -> Result<Option<engine::update::UpdateInfo>, String> {
+async fn check_update() -> Result<Option<engine::update::UpdateInfo>, AppError> {
     let _t = engine::logging::timed("ipc: check_update");
     let local = engine::VERSION.to_string();
     tauri::async_runtime::spawn_blocking(move || engine::update::check_latest(&local))
         .await
-        .map_err(|e| format!("check failed: {e}"))
+        .map_err(|e| AppError::legacy(format!("check failed: {e}")))
 }
 
 /// Was this version's modal already announced once? (once-per-version rule)
@@ -873,11 +893,13 @@ fn update_already_announced(version: String) -> bool {
 
 /// Mark a version as announced (called when the modal is SHOWN).
 #[tauri::command]
-fn announce_update(version: String) -> Result<(), String> {
+fn announce_update(version: String) -> Result<(), AppError> {
     // the value is clamped HERE, not only on the next load: the settings
     // writer sanitizes BEFORE the mutation, so an unbounded string would
     // have grown the file for as long as the app ran
-    let clean = engine::update::clean_version(&version).ok_or("update version is not valid")?;
+    let clean = engine::update::clean_version(&version).ok_or_else(|| {
+        AppError::with_detail("UPDATE_VERSION_INVALID", "update version is not valid")
+    })?;
     engine::settings::update(|s| {
         s.announced_update_version = Some(clean);
     })
@@ -897,7 +919,7 @@ async fn download_update(
     version: String,
     dest: String,
     on_event: tauri::ipc::Channel<engine::update::DownloadEvent>,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let _t = engine::logging::timed_with("ipc: download_update", 10_000);
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // register the global cancel handle so app-exit / user-cancel can kill
@@ -916,13 +938,13 @@ async fn download_update(
         })
     })
     .await
-    .map_err(|e| format!("download task failed: {e}"))
+    .map_err(|e| AppError::legacy(format!("download task failed: {e}")))
     .and_then(|r| r);
     // a non-"cancelled" failure is LOGGED (a cancel is a user choice, not
     // a failure worth a warn line) - but one quiet info line stays, or a
     // declined prompt plus "nothing happens" is invisible in hindsight.
     if let Err(e) = &res {
-        if e != "cancelled" {
+        if !e.is_cancelled() {
             engine::logging::warn(&format!("ipc download_update failed: {e}"));
         } else {
             engine::logging::info("ipc download_update cancelled by user");
@@ -943,18 +965,18 @@ fn cancel_update_download() {
 
 /// Open Explorer with the downloaded file selected (the success state).
 #[tauri::command]
-async fn open_download_folder(path: String) -> Result<(), String> {
+async fn open_download_folder(path: String) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: open_download_folder");
     let res =
         tauri::async_runtime::spawn_blocking(move || engine::update::open_folder_selected(&path))
             .await
-            .map_err(|e| format!("open folder task failed: {e}"));
+            .map_err(|e| AppError::legacy(format!("open folder task failed: {e}")));
     log_err("open_download_folder", &res);
     res?
 }
 
 #[tauri::command]
-fn open_path(path: &str, app: tauri::AppHandle) -> Result<(), String> {
+fn open_path(path: &str, app: tauri::AppHandle) -> Result<(), AppError> {
     // open files/folders with the shell default handler - via the official plugin.
     // NEVER build shell strings ourselves: no cmd /C, no injection surface.
     // Scope: only paths inside our own app-data sessions folder ever reach here
@@ -969,22 +991,22 @@ fn open_path(path: &str, app: tauri::AppHandle) -> Result<(), String> {
     res
 }
 
-fn open_path_inner(path: &str, app: &tauri::AppHandle) -> Result<(), String> {
+fn open_path_inner(path: &str, app: &tauri::AppHandle) -> Result<(), AppError> {
     let allowed_root = engine::storage::sessions_root();
     let target = std::path::Path::new(path);
     let canonical = target
         .canonicalize()
-        .map_err(|e| format!("path not found: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("path not found: {e}")))?;
     let canonical_root = allowed_root
         .canonicalize()
-        .map_err(|e| format!("app data unavailable: {e}"))?;
+        .map_err(|e| AppError::legacy(format!("app data unavailable: {e}")))?;
     if !canonical.starts_with(&canonical_root) {
-        return Err("path is outside the app data folder".into());
+        return Err(AppError::legacy("path is outside the app data folder"));
     }
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_path(canonical.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| format!("cannot open: {e}"))
+        .map_err(|e| AppError::legacy(format!("cannot open: {e}")))
 }
 
 /// App version from the single source of truth (tauri.conf.json → Cargo.toml
@@ -1159,14 +1181,15 @@ fn restore_window_geometry(app: &tauri::App, win: &tauri::WebviewWindow) -> bool
 /// (cancel download, stop + save the session) runs. Reached from the tray
 /// Exit item only: the X button hides and never quits.
 #[tauri::command]
-fn quit_app(app: tauri::AppHandle) -> Result<(), String> {
+fn quit_app(app: tauri::AppHandle) -> Result<(), AppError> {
     use tauri::Manager;
     engine::logging::info("app quitting (close requested)");
     tray::begin_quit();
     let win = app
         .get_webview_window(tray::MAIN_WINDOW)
-        .ok_or_else(|| "main window is gone".to_string())?;
-    win.close().map_err(|e| format!("close failed: {e}"))
+        .ok_or_else(|| AppError::legacy("main window is gone"))?;
+    win.close()
+        .map_err(|e| AppError::legacy(format!("close failed: {e}")))
 }
 
 /// Frontend crash reports (window.onerror / unhandled rejections):
@@ -1178,7 +1201,7 @@ fn quit_app(app: tauri::AppHandle) -> Result<(), String> {
 /// The text is flattened first: a raw newline would let the frontend
 /// FORGE a log line (the writer appends one line per message).
 #[tauri::command]
-fn log_frontend_error(message: String) -> Result<(), String> {
+fn log_frontend_error(message: String) -> Result<(), AppError> {
     let short: String = engine::logging::flatten(&message, 500);
     engine::logging::error(&format!("frontend: {short}"));
     Ok(())
@@ -1189,7 +1212,7 @@ fn log_frontend_error(message: String) -> Result<(), String> {
 /// keep this rare (user clicks and failures only): anything per-tick would
 /// log-bomb just like a render loop would.
 #[tauri::command]
-fn log_frontend_info(message: String) -> Result<(), String> {
+fn log_frontend_info(message: String) -> Result<(), AppError> {
     let short: String = engine::logging::flatten(&message, 500);
     engine::logging::info(&format!("frontend: {short}"));
     Ok(())
@@ -1217,7 +1240,7 @@ const OPEN_URL_ALLOWED_HOSTS: [&str; 4] = [
 ];
 
 #[tauri::command]
-fn open_url(url: &str, app: tauri::AppHandle) -> Result<(), String> {
+fn open_url(url: &str, app: tauri::AppHandle) -> Result<(), AppError> {
     // open external links (repo, support, releases) in the system browser.
     // Enforced allowlist: same hosts the capability file lists, verified on
     // OUR side (Rust) because plugin capabilities only scope the JS command
@@ -1230,18 +1253,18 @@ fn open_url(url: &str, app: tauri::AppHandle) -> Result<(), String> {
     res
 }
 
-fn open_url_inner(url: &str, app: &tauri::AppHandle) -> Result<(), String> {
+fn open_url_inner(url: &str, app: &tauri::AppHandle) -> Result<(), AppError> {
     let parsed = url
         .parse::<tauri::Url>()
-        .map_err(|_| format!("invalid url: {url}"))?;
+        .map_err(|_| AppError::legacy(format!("invalid url: {url}")))?;
     let scheme = parsed.scheme();
     if scheme != "https" || !OPEN_URL_ALLOWED_HOSTS.contains(&parsed.host_str().unwrap_or("")) {
-        return Err(format!("url not allowed: {url}"));
+        return Err(AppError::legacy(format!("url not allowed: {url}")));
     }
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_url(url.to_string(), None::<&str>)
-        .map_err(|e| format!("cannot open url: {e}"))
+        .map_err(|e| AppError::legacy(format!("cannot open url: {e}")))
 }
 
 fn current_status(eng: &Engine) -> StatusPayload {
@@ -1311,7 +1334,6 @@ pub fn run() {
             set_accent,
             system_accent_color,
             set_window_backdrop,
-            set_sidebar_collapsed,
             finish_onboarding,
             finish_game_advice,
             finish_background_advice,

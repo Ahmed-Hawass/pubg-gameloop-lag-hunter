@@ -11,7 +11,7 @@ import {
   notifyFeatureStateChanged,
   type RowState,
 } from "../../bridge";
-import { errorDialog } from "../../errors";
+import { errorDialog, isCancelled, normalizeError } from "../../errors";
 import type { Notice } from "../../errors";
 import { useLang } from "../../i18n";
 
@@ -164,7 +164,7 @@ export function useTweaks(failNotice: (notice: Notice | null) => void) {
       if (gen !== genRef.current) return;
       // once real rows landed, a failed background refresh keeps them
       if (hasDataRef.current) return;
-      const raw = typeof e === "string" ? e : String(e);
+      const raw = normalizeError(e);
       setLoadError(t.dialog.unknownErrorBody(raw));
     }
   };
@@ -197,11 +197,12 @@ export function useTweaks(failNotice: (notice: Notice | null) => void) {
       // the engine confirmed the registry holds exactly this state now
     } catch (e) {
       tweak.set(before);
-      const raw = typeof e === "string" ? e : String(e);
+      const raw = normalizeError(e);
       // a refused elevation is a choice, not a failure: roll back silently
-      // (same exact-"cancelled" contract as the update flow - a message
-      // merely containing the word still counts as a real error)
-      if (raw === "cancelled") return;
+      // (same exact-cancellation contract as the update flow, string or
+      // structured - a message merely containing the word still counts as
+      // a real error)
+      if (isCancelled(e)) return;
       failNotice({
         title: t.dialog.somethingWrong,
         body: errorDialog(raw, t.errors, {
