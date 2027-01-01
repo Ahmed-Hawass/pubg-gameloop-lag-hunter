@@ -2,6 +2,7 @@
 // entries, fixed-drive discovery, free space and RAM reads, and the pure
 // size recommendation. Read-only; writes live in tweaks.rs.
 
+use super::super::error::AppError;
 use super::{boot_uptime_ms, restart_pending_visible};
 
 pub(super) fn pagefile_ok(mode: &str, mb: u64) -> bool {
@@ -271,20 +272,26 @@ const DRIVE_FIXED: u32 = 3;
 /// drive. Unreadable registry or zero fixed drives refuses with a machine
 /// key (the UI translates); per-drive free space may still be None, which
 /// only gates custom writes on that drive.
-pub fn pagefile_settings() -> Result<PagefileSettings, String> {
+pub fn pagefile_settings() -> Result<PagefileSettings, AppError> {
     let raw = match read_pagefile_flag_and_entries() {
         Ok((automatic, entries)) => PagefileRaw { automatic, entries },
-        // diagnostic only (the UI keeps one PF_READ_FAILED): without the
-        // stage, a failure on a user machine is indistinguishable noise.
+        // diagnostic detail only (the UI keeps one PF_READ_FAILED): without
+        // the stage, a failure on a user machine is indistinguishable noise.
         Err(stage) => {
             super::super::logging::warn(&format!("pagefile read failed at {stage:?}"));
-            return Err("PF_READ_FAILED".into());
+            return Err(AppError::with_detail(
+                "PF_READ_FAILED",
+                format!("registry read failed at {stage:?}"),
+            ));
         }
     };
     let drives = fixed_drives();
     if drives.is_empty() {
         super::super::logging::warn("pagefile read: no fixed drives listed");
-        return Err("PF_READ_FAILED".into());
+        return Err(AppError::with_detail(
+            "PF_READ_FAILED",
+            "no fixed drives listed",
+        ));
     }
     let states = drives
         .iter()
