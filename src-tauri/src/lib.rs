@@ -532,11 +532,11 @@ fn clock_hour12() -> bool {
 /// in Tools is the only caller; a refused UAC stays quiet like every
 /// other cancellation).
 #[tauri::command]
-async fn schedule_reboot() -> Result<(), String> {
+async fn schedule_reboot() -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: schedule_reboot");
     let res = tauri::async_runtime::spawn_blocking(engine::elevate::request_reboot)
         .await
-        .map_err(|e| format!("reboot task failed: {e}"));
+        .map_err(|e| AppError::legacy(format!("reboot task failed: {e}")));
     log_err("schedule_reboot", &res);
     res?
 }

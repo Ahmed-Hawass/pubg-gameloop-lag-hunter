@@ -8,9 +8,9 @@
 //
 // Refusal discipline (agreed, and the codebase's own rule everywhere a
 // cancel exists): a denied UAC prompt is a user choice and stays quiet.
-// The spawn maps it to the exact string "cancelled" (the same contract
-// as the update flow's cancellation), the UI rolls the switch back with
-// no dialog, and only a failure AFTER consent surfaces as an error.
+// The spawn maps it to an AppError with the exact code "cancelled" (the
+// same contract as the update flow), the UI rolls back with no dialog,
+// and only a failure AFTER consent surfaces as an error.
 //
 // Security shape: the flag carries an id plus 0/1 only (visible in task
 // managers, nothing sensitive in it), except the page file editor,
@@ -19,6 +19,8 @@
 // runs, and the SAME validation runs inside the elevated child (defense
 // in depth: the child never trusts the parent). No free-form commands
 // cross the privilege boundary, ever.
+
+use super::error::AppError;
 
 /// Hidden CLI flag: `exe --laghunter-elevated <id> <0|1>`. Checked in
 /// main() before the WebView2 probe and the single-instance plugin, so
@@ -218,25 +220,29 @@ pub fn run_elevated_action(args: &[String]) -> i32 {
 /// outcome is pinned here. Cancellation never arrives as an exit code
 /// (a denied prompt fails the SPAWN, see elevate_self); only real
 /// failures do.
-pub fn map_exit_code(code: u32) -> Result<(), String> {
+pub fn map_exit_code(code: u32) -> Result<(), AppError> {
     if code == 0 {
         Ok(())
     } else {
-        Err(format!("elevated write failed (exit {code})"))
+        Err(AppError::legacy(format!(
+            "elevated write failed (exit {code})"
+        )))
     }
 }
 
 /// Spawn this same binary elevated for one whitelisted write and wait
 /// for it. Returns the child's exit code. A denied UAC prompt is
-/// ERROR_CANCELLED (1223): Err("cancelled"), exact, for the UI's silent
-/// rollback - never a scary dialog for a deliberate No.
+/// ERROR_CANCELLED (1223): AppError code "cancelled", exact, for the UI's
+/// silent rollback - never a scary dialog for a deliberate No.
 /// Bounded wait (60s): an INFINITE wait wedged the IPC thread forever when
 /// the elevated child hung (registry/powercfg stall). On timeout the child
 /// is terminated and a timeout error is returned.
 #[cfg(windows)]
-pub fn elevate_self(id: &str, value: u32) -> Result<u32, String> {
+pub fn elevate_self(id: &str, value: u32) -> Result<u32, AppError> {
     if !super::tweaks::is_known_id(id) || value > 1 {
-        return Err(format!("elevated request refused before UAC: {id}"));
+        return Err(AppError::legacy(format!(
+            "elevated request refused before UAC: {id}"
+        )));
     }
     let params = format!("{ELEVATED_ACTION_FLAG} {id} {value}");
     let process = spawn_elevated_raw(&params)?;
@@ -254,7 +260,7 @@ pub fn elevate_pagefile_settings(
     mode: &str,
     min_mb: u32,
     max_mb: u32,
-) -> Result<u32, String> {
+) -> Result<u32, AppError> {
     let auto = u32::from(automatic);
     let drive_ok = {
         let b = drive.as_bytes();
@@ -266,9 +272,9 @@ pub fn elevate_pagefile_settings(
         || !digits(&min_mb.to_string())
         || !digits(&max_mb.to_string())
     {
-        return Err(format!(
+        return Err(AppError::legacy(format!(
             "elevated request refused before UAC: {drive} {mode}"
-        ));
+        )));
     }
     let params = format!(
         "{ELEVATED_ACTION_FLAG} {} {auto} {} {mode} {min_mb} {max_mb}",
@@ -285,12 +291,14 @@ pub fn elevate_pagefile_settings(
 /// validated here AND inside the child; a denied prompt maps to exact
 /// "cancelled" like every other refusal.
 #[cfg(windows)]
-pub fn elevate_storage_clean(cats: &[String]) -> Result<u32, String> {
+pub fn elevate_storage_clean(cats: &[String]) -> Result<u32, AppError> {
     if cats.is_empty()
         || cats.len() > 6
         || cats.iter().any(|c| !super::cleanup::is_admin_category(c))
     {
-        return Err("elevated request refused before UAC: storage-clean".into());
+        return Err(AppError::legacy(
+            "elevated request refused before UAC: storage-clean",
+        ));
     }
     let params = format!(
         "{ELEVATED_ACTION_FLAG} {} {}",
@@ -336,12 +344,14 @@ fn quote_cmd_arg(s: &str) -> String {
 /// backslashes survive the trip. A denied prompt maps to exact
 /// "cancelled" like every other refusal.
 #[cfg(windows)]
-pub fn elevate_startup_unlock(scope: &str, name: &str) -> Result<u32, String> {
+pub fn elevate_startup_unlock(scope: &str, name: &str) -> Result<u32, AppError> {
     if super::startup::StartupSource::from_str(scope).is_none()
         || name.is_empty()
         || name.len() > 256
     {
-        return Err("elevated request refused before UAC: startup-unlock".into());
+        return Err(AppError::legacy(
+            "elevated request refused before UAC: startup-unlock",
+        ));
     }
     let params = format!(
         "{ELEVATED_ACTION_FLAG} {STARTUP_UNLOCK_ID} {scope} {}",
@@ -356,7 +366,7 @@ pub fn elevate_startup_unlock(scope: &str, name: &str) -> Result<u32, String> {
 /// runs an immediate shutdown and exits. Cancel maps to exact
 /// "cancelled" like every other refusal.
 #[cfg(windows)]
-pub fn request_reboot() -> Result<(), String> {
+pub fn request_reboot() -> Result<(), AppError> {
     let process = spawn_elevated_raw(REBOOT_FLAG)?;
     // SAFETY: ours to close; the child lives on without it.
     unsafe {
@@ -368,7 +378,7 @@ pub fn request_reboot() -> Result<(), String> {
 /// Shared spawn core: same binary, runas verb, hidden window, no OS
 /// error dialogs (we map errors ourselves). Returns the process handle.
 #[cfg(windows)]
-fn spawn_elevated_raw(params: &str) -> Result<*mut core::ffi::c_void, String> {
+fn spawn_elevated_raw(params: &str) -> Result<*mut core::ffi::c_void, AppError> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
 
@@ -407,9 +417,11 @@ fn spawn_elevated_raw(params: &str) -> Result<*mut core::ffi::c_void, String> {
         let err = unsafe { GetLastError() };
         if err == ERROR_CANCELLED {
             super::logging::info("elevation refused by the user (quiet by agreement)");
-            return Err(CANCELLED.into());
+            return Err(AppError::cancelled());
         }
-        return Err(format!("elevation spawn failed (os error {err})"));
+        return Err(AppError::legacy(format!(
+            "elevation spawn failed (os error {err})"
+        )));
     }
     Ok(info.process)
 }
@@ -455,7 +467,7 @@ pub fn run_reboot_action() -> i32 {
 /// Non-Windows stub: elevation is a Windows concept; the module still
 /// compiles everywhere so shared logic (gates, mapping) stays testable.
 #[cfg(not(windows))]
-pub fn elevate_self(id: &str, _value: u32) -> Result<u32, String> {
+pub fn elevate_self(id: &str, _value: u32) -> Result<u32, AppError> {
     let _ = id;
     Err("elevation needs Windows".into())
 }
@@ -468,25 +480,25 @@ pub fn elevate_pagefile_settings(
     _mode: &str,
     _min_mb: u32,
     _max_mb: u32,
-) -> Result<u32, String> {
+) -> Result<u32, AppError> {
     Err("elevation needs Windows".into())
 }
 
 /// Non-Windows stub for the reboot request.
 #[cfg(not(windows))]
-pub fn request_reboot() -> Result<(), String> {
+pub fn request_reboot() -> Result<(), AppError> {
     Err("elevation needs Windows".into())
 }
 
 /// Non-Windows stub for the storage sweep variant.
 #[cfg(not(windows))]
-pub fn elevate_storage_clean(_cats: &[String]) -> Result<u32, String> {
+pub fn elevate_storage_clean(_cats: &[String]) -> Result<u32, AppError> {
     Err("elevation needs Windows".into())
 }
 
 /// Non-Windows stub for the startup shield-button variant.
 #[cfg(not(windows))]
-pub fn elevate_startup_unlock(_scope: &str, _name: &str) -> Result<u32, String> {
+pub fn elevate_startup_unlock(_scope: &str, _name: &str) -> Result<u32, AppError> {
     Err("elevation needs Windows".into())
 }
 
@@ -510,7 +522,7 @@ const WAIT_TIMEOUT: u32 = 258;
 /// Wait for an elevated child with timeout, read its exit code, close the
 /// handle. On timeout the child is terminated so no orphan survives.
 #[cfg(windows)]
-fn wait_for_elevated_child(process: *mut core::ffi::c_void) -> Result<u32, String> {
+fn wait_for_elevated_child(process: *mut core::ffi::c_void) -> Result<u32, AppError> {
     // SAFETY: process is ours (NOCLOSEPROCESS); wait, read the code,
     // then close - the only handle calls this module ever makes.
     unsafe {
@@ -518,18 +530,20 @@ fn wait_for_elevated_child(process: *mut core::ffi::c_void) -> Result<u32, Strin
         if waited == WAIT_TIMEOUT {
             TerminateProcess(process, 1);
             CloseHandle(process);
-            return Err("elevated action timed out after 60s".into());
+            return Err(AppError::legacy("elevated action timed out after 60s"));
         }
         if waited != WAIT_OBJECT_0 {
             CloseHandle(process);
-            return Err(format!("elevated wait failed (wait result {waited})"));
+            return Err(AppError::legacy(format!(
+                "elevated wait failed (wait result {waited})"
+            )));
         }
         let mut code: u32 = 0;
         // the read itself can fail (invalid handle): an unread code
         // must never pass as 0/success - fail loudly instead.
         if GetExitCodeProcess(process, &mut code) == 0 {
             CloseHandle(process);
-            return Err("could not read elevated child exit code".into());
+            return Err(AppError::legacy("could not read elevated child exit code"));
         }
         CloseHandle(process);
         Ok(code)
@@ -742,7 +756,11 @@ mod tests {
         // the non-Windows stub refuses too, so this holds everywhere).
         // Quoted names are NOT refused anymore: they ride quoted (pinned
         // below) instead of locking their row forever.
-        assert!(elevate_startup_unlock("nope", "X").is_err());
+        let err = elevate_startup_unlock("nope", "X").unwrap_err();
+        assert_eq!(
+            err.code,
+            "elevated request refused before UAC: startup-unlock"
+        );
         assert!(elevate_startup_unlock("", "X").is_err());
         assert!(elevate_startup_unlock("machine", "").is_err());
         assert!(elevate_startup_unlock("machine", &"x".repeat(300)).is_err());
@@ -760,7 +778,9 @@ mod tests {
     fn exit_codes_mean_exactly_one_thing() {
         assert!(map_exit_code(0).is_ok());
         assert!(map_exit_code(1).is_err());
-        assert!(map_exit_code(3).is_err());
+        let err = map_exit_code(3).unwrap_err();
+        assert_eq!(err.code, "elevated write failed (exit 3)");
+        assert_eq!(err.detail, None);
         // cancellation never arrives here (it fails the spawn), but a
         // stray 1223 exit must still read as failure, never success
         assert!(map_exit_code(1223).is_err());
