@@ -7,6 +7,7 @@
 ![Version](https://img.shields.io/github/package-json/v/Ahmed-Hawass/pubg-gameloop-lag-hunter)
 ![Release](https://img.shields.io/github/v/release/Ahmed-Hawass/pubg-gameloop-lag-hunter)
 ![Rust](https://img.shields.io/badge/engine-Rust-orange?logo=rust)
+[![CLI](https://img.shields.io/badge/CLI-laghunter-4c8bf5)](docs/CLI.md)
 
 ---
 
