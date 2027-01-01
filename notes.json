@@ -1,15 +1,15 @@
 {
-  "version": "2.1.1",
+  "version": "2.1.2",
   "en": [
-    "Cards and settings now use softer Windows 11 surfaces with fewer outlines.",
-    "Rows stay readable with clear hover and keyboard focus.",
-    "The Fluent light and dark themes keep the same calm spacing.",
-    "The interface now feels more consistent with native Windows 11 apps."
+    "When GameLoop closes during a scan, a clear message explains why it stopped.",
+    "A failed settings save now explains the problem and lets you retry.",
+    "Choose a Page File drive with a softer accent highlight and clearer size fields.",
+    "Your startup programs' file paths stay private; the app receives only their icons."
   ],
   "ar": [
-    "تستخدم البطاقات والإعدادات أسطحًا أنعم على طراز Windows 11 وبقليل من الحدود.",
-    "تظل الصفوف واضحة عند التمرير والتوجيه بلوحة المفاتيح.",
-    "تحافظ السمتان الفاتحة والداكنة على التناسق نفسه.",
-    "أصبحت الواجهة أقرب إلى التطبيقات الأصلية في Windows 11."
+    "تظهر رسالة عند إغلاق GameLoop أثناء الفحص.",
+    "عند فشل حفظ الإعدادات، يوضح البرنامج المشكلة ويتيح المحاولة مجددًا.",
+    "اختيار قرص ملف الترحيل أوضح، وحقول الحجم أسهل قراءة.",
+    "يعرض البرنامج أيقونات برامج بدء التشغيل دون مساراتها."
   ]
 }
