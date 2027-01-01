@@ -8,29 +8,12 @@ import type {
   PagefileSettings,
   Settings,
   SystemInfo,
-  Thresholds,
   TweakStates,
 } from "../bridge";
-
-export const thresholds: Thresholds = {
-  cpu_saturation_pct: 90,
-  proc_perf_floor_pct: 50,
-  proc_perf_load_gate: 70,
-  avail_mem_floor_mb: 512,
-  hard_faults_per_sec: 100,
-  disk_queue_len: 2,
-  disk_busy_pct: 90,
-  gpu_clock_floor_pct: 50,
-  gpu_temp_warn_c: 80,
-  gpu_temp_crit_c: 90,
-  spike_cpu_drop_pct: 20,
-  spike_sustained_sec: 3,
-};
 
 export function settings(over: Partial<Settings> = {}): Settings {
   return {
     version: 3,
-    sensitivity: "normal",
     auto_stop_minutes: 5,
     language: "en",
     theme: "dark",
@@ -41,7 +24,6 @@ export function settings(over: Partial<Settings> = {}): Settings {
     dismissed_cards: [],
     ui_zoom_pct: 100,
     show_unsupported: false,
-    thresholds,
     ...over,
   };
 }
