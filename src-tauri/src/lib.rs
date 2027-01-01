@@ -867,12 +867,12 @@ fn set_show_unsupported(show: bool) -> Result<bool, AppError> {
 /// The IPC thread never blocks - the HTTP call is parked on the blocking
 /// pool (GitHub latency, offline machines, proxy timeouts).
 #[tauri::command]
-async fn check_update() -> Result<Option<engine::update::UpdateInfo>, String> {
+async fn check_update() -> Result<Option<engine::update::UpdateInfo>, AppError> {
     let _t = engine::logging::timed("ipc: check_update");
     let local = engine::VERSION.to_string();
     tauri::async_runtime::spawn_blocking(move || engine::update::check_latest(&local))
         .await
-        .map_err(|e| format!("check failed: {e}"))
+        .map_err(|e| AppError::legacy(format!("check failed: {e}")))
 }
 
 /// Was this version's modal already announced once? (once-per-version rule)
@@ -919,7 +919,7 @@ async fn download_update(
     version: String,
     dest: String,
     on_event: tauri::ipc::Channel<engine::update::DownloadEvent>,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let _t = engine::logging::timed_with("ipc: download_update", 10_000);
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     // register the global cancel handle so app-exit / user-cancel can kill
@@ -938,13 +938,13 @@ async fn download_update(
         })
     })
     .await
-    .map_err(|e| format!("download task failed: {e}"))
+    .map_err(|e| AppError::legacy(format!("download task failed: {e}")))
     .and_then(|r| r);
     // a non-"cancelled" failure is LOGGED (a cancel is a user choice, not
     // a failure worth a warn line) - but one quiet info line stays, or a
     // declined prompt plus "nothing happens" is invisible in hindsight.
     if let Err(e) = &res {
-        if e != "cancelled" {
+        if !e.is_cancelled() {
             engine::logging::warn(&format!("ipc download_update failed: {e}"));
         } else {
             engine::logging::info("ipc download_update cancelled by user");
@@ -972,7 +972,7 @@ async fn open_download_folder(path: String) -> Result<(), AppError> {
             .await
             .map_err(|e| AppError::legacy(format!("open folder task failed: {e}")));
     log_err("open_download_folder", &res);
-    res?.map_err(AppError::from)
+    res?
 }
 
 #[tauri::command]

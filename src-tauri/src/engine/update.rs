@@ -26,6 +26,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::error::AppError;
 use super::logging;
 
 // ---------------------------------------------------------------------------
@@ -199,7 +200,7 @@ fn may_resolve_release(version: &str, local: &str, cached_match: bool) -> bool {
     cached_match || super::version::is_newer(version, local)
 }
 
-pub fn resolve_release(version: &str) -> Result<UpdateInfo, String> {
+pub fn resolve_release(version: &str) -> Result<UpdateInfo, AppError> {
     let _t = logging::timed("update: resolve release");
     let clean = clean_version(version).ok_or("update version is not valid")?;
     // the release this engine already resolved for that exact version
@@ -226,7 +227,7 @@ pub fn resolve_release(version: &str) -> Result<UpdateInfo, String> {
 
 /// Build the update info from a release the engine fetched itself. Every
 /// URL in the result comes from that release - never from the caller.
-fn build_info(release: &GithubRelease, version: &str) -> Result<UpdateInfo, String> {
+fn build_info(release: &GithubRelease, version: &str) -> Result<UpdateInfo, AppError> {
     // the versioned exe asset + the SHA256SUMS asset must both exist
     let asset = release
         .assets
@@ -237,11 +238,11 @@ fn build_info(release: &GithubRelease, version: &str) -> Result<UpdateInfo, Stri
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"));
     let (Some(asset), Some(sums)) = (asset, sums) else {
-        return Err(format!(
+        return Err(AppError::legacy(format!(
             "assets incomplete (exe: {}, sums: {})",
             asset.is_some(),
             sums.is_some()
-        ));
+        )));
     };
     // short notes are presentation data: any failure (missing asset,
     // network, malformed file, stale version) degrades to the link-only
@@ -345,7 +346,7 @@ static LAST_VERIFIED: Mutex<Option<String>> = Mutex::new(None);
 /// leaving it running but uncancellable - app exit could no longer stop
 /// it. The command layer's "one modal" rule is UI convention; THIS is the
 /// engine's own enforcement.
-pub fn register_cancel(cancel: std::sync::Arc<AtomicBool>) -> Result<(), String> {
+pub fn register_cancel(cancel: std::sync::Arc<AtomicBool>) -> Result<(), AppError> {
     let mut slot = ACTIVE_CANCEL.lock().unwrap_or_else(|p| p.into_inner());
     if slot.is_some() {
         return Err("a download is already registered".into());
@@ -404,12 +405,14 @@ fn sha_from_sums(sums: &str, file_name: &str) -> Option<String> {
 /// Resolve the expected digest for an asset: an empty checksum list is its
 /// own honest, retryable error (the fetch came back hollow, not a trust
 /// verdict on the asset), distinct from a genuine name miss below.
-fn expected_digest(sums_text: &str, asset_name: &str) -> Result<String, String> {
+fn expected_digest(sums_text: &str, asset_name: &str) -> Result<String, AppError> {
     if sums_text.trim().is_empty() {
         return Err("checksum list came back empty - try again".into());
     }
     sha_from_sums(sums_text, asset_name).ok_or_else(|| {
-        format!("asset {asset_name} not listed in SHA256SUMS.txt - refusing unverified download")
+        AppError::legacy(format!(
+            "asset {asset_name} not listed in SHA256SUMS.txt - refusing unverified download"
+        ))
     })
 }
 
@@ -426,7 +429,7 @@ fn expected_digest(sums_text: &str, asset_name: &str) -> Result<String, String> 
 /// we verified (a compromised IPC path can never redirect the verified
 /// bytes over an arbitrary user file), and cleanup only ever removes our
 /// namespaced temp sibling.
-fn validate_dest(dest: &std::path::Path, expected_name: &str) -> Result<(), String> {
+fn validate_dest(dest: &std::path::Path, expected_name: &str) -> Result<(), AppError> {
     if !dest.is_absolute() {
         return Err("download path must be absolute".into());
     }
@@ -452,10 +455,10 @@ fn validate_dest(dest: &std::path::Path, expected_name: &str) -> Result<(), Stri
         return Err("download path has no parent folder".into());
     };
     if !parent.is_dir() {
-        return Err(format!(
+        return Err(AppError::legacy(format!(
             "download folder does not exist: {}",
             parent.display()
-        ));
+        )));
     }
     if dest.is_dir() {
         return Err("download path is a folder, not a file".into());
@@ -482,7 +485,7 @@ pub fn download_and_verify(
     dest: std::path::PathBuf,
     cancel: &AtomicBool,
     on_event: impl Fn(DownloadEvent) + Send + 'static,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     if DOWNLOAD_RUNNING.swap(true, Ordering::SeqCst) {
         return Err("a download is already running".into());
     }
@@ -516,7 +519,7 @@ fn download_inner(
     dest: std::path::PathBuf,
     cancel: &AtomicBool,
     on_event: &(dyn Fn(DownloadEvent) + Send + 'static),
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let _t = logging::timed("update: download");
 
     // fetch the sums first - if we can't verify, we don't download at all
@@ -531,9 +534,9 @@ fn download_inner(
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
     if total > MAX_DOWNLOAD_BYTES {
-        return Err(format!(
+        return Err(AppError::legacy(format!(
             "download exceeds the {MAX_DOWNLOAD_BYTES}-byte cap"
-        ));
+        )));
     }
     *ACTIVE_DOWNLOAD.lock().unwrap_or_else(|p| p.into_inner()) = Some(dest.clone());
     let mut hasher = Sha256::new();
@@ -543,7 +546,7 @@ fn download_inner(
     let mut last_event = std::time::Instant::now();
     loop {
         if cancel.load(Ordering::SeqCst) {
-            return Err("cancelled".into());
+            return Err(AppError::cancelled());
         }
         let n = body
             .read(&mut chunk)
@@ -554,9 +557,9 @@ fn download_inner(
         hasher.update(&chunk[..n]);
         buf.extend_from_slice(&chunk[..n]);
         if buf.len() as u64 > MAX_DOWNLOAD_BYTES {
-            return Err(format!(
+            return Err(AppError::legacy(format!(
                 "download exceeds the {MAX_DOWNLOAD_BYTES}-byte cap"
-            ));
+            )));
         }
         let now = std::time::Instant::now();
         if now.duration_since(last_event) >= Duration::from_millis(200) {
@@ -571,7 +574,7 @@ fn download_inner(
     // a cancel landing after the last read still wins: the user closed
     // the modal, so nothing gets verified or saved afterwards
     if cancel.load(Ordering::SeqCst) {
-        return Err("cancelled".into());
+        return Err(AppError::cancelled());
     }
 
     // a hollow download (the same 200-empty shape as the sums quirk) must
@@ -653,7 +656,7 @@ fn part_sibling(dest: &std::path::Path) -> std::path::PathBuf {
 /// command line, so an embedded quote could break out of the /select
 /// argument. `raw_arg` with a validated, quote-free path keeps the
 /// argument boundary intact.
-pub fn open_folder_selected(path: &str) -> Result<(), String> {
+pub fn open_folder_selected(path: &str) -> Result<(), AppError> {
     let p = std::path::Path::new(path);
     if !p.is_file() {
         return Err("file not found".into());
@@ -796,11 +799,11 @@ fn empty_body_redirect(location: Option<&str>, content_length: Option<&str>) -> 
     }
 }
 
-fn http_get(url: &str) -> Result<ureq::Response, String> {
+fn http_get(url: &str) -> Result<ureq::Response, AppError> {
     let mut current = url.to_string();
     for _ in 0..=6 {
         if !url_allowed(&current) {
-            return Err(format!("host not allowed: {current}"));
+            return Err(AppError::legacy(format!("host not allowed: {current}")));
         }
         let call = agent()
             .get(&current)
@@ -826,7 +829,9 @@ fn http_get(url: &str) -> Result<ureq::Response, String> {
             }
             Err(ureq::Error::Status(code, resp)) if (300..400).contains(&code) => {
                 let Some(location) = resp.header("Location") else {
-                    return Err(format!("redirect {code} has no Location header"));
+                    return Err(AppError::legacy(format!(
+                        "redirect {code} has no Location header"
+                    )));
                 };
                 let next = current
                     .parse::<url::Url>()
@@ -847,15 +852,15 @@ fn http_get(url: &str) -> Result<ureq::Response, String> {
                     .chars()
                     .take(160)
                     .collect::<String>();
-                return Err(format!("http {code}: {reason}"));
+                return Err(AppError::legacy(format!("http {code}: {reason}")));
             }
-            Err(other) => return Err(other.to_string()),
+            Err(other) => return Err(AppError::legacy(other.to_string())),
         }
     }
     Err("too many redirects".into())
 }
 
-fn http_get_text(url: &str) -> Result<String, String> {
+fn http_get_text(url: &str) -> Result<String, AppError> {
     let mut bytes = Vec::new();
     http_get(url)?
         .into_reader()
@@ -863,16 +868,16 @@ fn http_get_text(url: &str) -> Result<String, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("read body: {e}"))?;
     if bytes.len() as u64 > MAX_METADATA_BYTES {
-        return Err(format!(
+        return Err(AppError::legacy(format!(
             "metadata exceeds the {MAX_METADATA_BYTES}-byte cap"
-        ));
+        )));
     }
-    String::from_utf8(bytes).map_err(|e| format!("metadata is not UTF-8: {e}"))
+    String::from_utf8(bytes).map_err(|e| AppError::legacy(format!("metadata is not UTF-8: {e}")))
 }
 
-fn http_get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
+fn http_get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, AppError> {
     let text = http_get_text(url)?;
-    serde_json::from_str(&text).map_err(|e| format!("parse release json: {e}"))
+    serde_json::from_str(&text).map_err(|e| AppError::legacy(format!("parse release json: {e}")))
 }
 
 #[cfg(test)]
@@ -955,6 +960,7 @@ mod tests {
         // non-empty but nameless: genuine refusal, wording unchanged
         assert!(expected_digest(&sums, "other.exe")
             .unwrap_err()
+            .code
             .contains("not listed"));
     }
 
@@ -1176,7 +1182,7 @@ mod tests {
         // any other existing file is refused
         let err = open_folder_selected(&other.to_string_lossy()).unwrap_err();
         assert!(
-            err.contains("not the verified download"),
+            err.code.contains("not the verified download"),
             "an unverified path must be refused (got {err})"
         );
         *LAST_VERIFIED.lock().unwrap_or_else(|p| p.into_inner()) = None;
