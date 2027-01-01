@@ -1,15 +1,15 @@
 {
-  "version": "2.1.0",
+  "version": "2.1.1",
   "en": [
-    "A fresh Windows 11 look with light and dark themes and one accent color across the app.",
-    "The window uses Mica or Acrylic, and the accent can follow your system accent.",
-    "Disk cleanup now walks through scan, review, clean, and done as separate stages.",
-    "Danger and warning text and buttons stay readable in both themes."
+    "Cards and settings now use softer Windows 11 surfaces with fewer outlines.",
+    "Rows stay readable with clear hover and keyboard focus.",
+    "The Fluent light and dark themes keep the same calm spacing.",
+    "The interface now feels more consistent with native Windows 11 apps."
   ],
   "ar": [
-    "مظهر جديد على طراز Windows 11 بسمتين فاتحة وداكنة ولون تمييز واحد في التطبيق.",
-    "تكتسي النافذة بخامة Windows 11 الشفافة، ويمكن للون التمييز أن يتبع لون تمييز النظام.",
-    "تنظيف القرص يسير الآن بمراحل منفصلة: الفحص، ثم المراجعة، ثم التنظيف، ثم الانتهاء.",
-    "نصوص التحذيرات والأزرار الحمراء والصفراء تبقى مقروءة في السمتين."
+    "تستخدم البطاقات والإعدادات أسطحًا أنعم على طراز Windows 11 وبقليل من الحدود.",
+    "تظل الصفوف واضحة عند التمرير والتوجيه بلوحة المفاتيح.",
+    "تحافظ السمتان الفاتحة والداكنة على التناسق نفسه.",
+    "أصبحت الواجهة أقرب إلى التطبيقات الأصلية في Windows 11."
   ]
 }

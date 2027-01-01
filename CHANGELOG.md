@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.1.1] - 2027-01-01
+
+### Fixed
+- Cards and inset lists now use soft fills instead of visible outer outlines and card shadows.
+- Interface rows keep clear hover and keyboard focus without decorative borders.
+
 ## [2.1.0] - 2026-12-31
 
 ### Changed
