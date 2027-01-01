@@ -462,7 +462,7 @@ async fn storage_deep_scan(
 async fn storage_clean(
     categories: Vec<String>,
     on_event: tauri::ipc::Channel<engine::cleanup::CleanupProgress>,
-) -> Result<Vec<engine::cleanup::CleanupResult>, String> {
+) -> Result<Vec<engine::cleanup::CleanupResult>, AppError> {
     let _t = engine::logging::timed("ipc: storage_clean");
     let res = tauri::async_runtime::spawn_blocking(move || {
         engine::cleanup::clean_selected_with(&categories, |index, total, id| {
@@ -474,7 +474,7 @@ async fn storage_clean(
         })
     })
     .await
-    .map_err(|e| format!("clean task failed: {e}"))
+    .map_err(|e| AppError::legacy(format!("clean task failed: {e}")))
     .and_then(|r| r);
     match &res {
         // success line for user reports: what ran and what it measured
@@ -497,7 +497,7 @@ async fn storage_clean(
             engine::logging::info(&format!("storage clean: {}", freed.join(" ")));
         }
         Err(e) => {
-            if e != "cancelled" {
+            if !e.is_cancelled() {
                 engine::logging::warn(&format!("ipc storage_clean failed: {e}"));
             } else {
                 // the UI stays silent by agreement (a refusal is a choice),

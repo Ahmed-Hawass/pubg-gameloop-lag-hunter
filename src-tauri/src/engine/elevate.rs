@@ -99,7 +99,7 @@ pub fn run_elevated_action(args: &[String]) -> i32 {
                 // refusal (bad shape/scope) vs failure (delete attempted):
                 // both stay non-zero, the message tells them apart
                 super::logging::warn(&format!("elevated storage clean: {e}"));
-                if e.starts_with("refused") || e == "nothing selected" {
+                if e.code.starts_with("refused") || e.code == "nothing selected" {
                     EXIT_USAGE
                 } else {
                     EXIT_FAILED

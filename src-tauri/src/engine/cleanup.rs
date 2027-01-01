@@ -18,6 +18,8 @@
 
 use std::path::{Path, PathBuf};
 
+use super::error::AppError;
+
 /// Machine ids for the four sweep categories (the UI translates them).
 pub const USER_TEMP_ID: &str = "user_temp";
 pub const SYSTEM_TEMP_ID: &str = "system_temp";
@@ -276,7 +278,7 @@ pub fn deep_scan_with(progress: impl Fn(u64, u64, &str)) -> CleanupScan {
 /// Admin categories go through one UAC prompt; a denied prompt returns
 /// the exact "cancelled" (quiet by agreement, like every other refusal).
 /// Every completed run is recorded in the sweep memory (numbers only).
-pub fn clean_selected(ids: &[String]) -> Result<Vec<CleanupResult>, String> {
+pub fn clean_selected(ids: &[String]) -> Result<Vec<CleanupResult>, AppError> {
     clean_selected_with(ids, |_, _, _| {})
 }
 
@@ -284,13 +286,13 @@ pub fn clean_selected(ids: &[String]) -> Result<Vec<CleanupResult>, String> {
 pub fn clean_selected_with(
     ids: &[String],
     progress: impl Fn(u64, u64, &str),
-) -> Result<Vec<CleanupResult>, String> {
+) -> Result<Vec<CleanupResult>, AppError> {
     if ids.is_empty() {
-        return Err("nothing selected".into());
+        return Err(AppError::legacy("nothing selected"));
     }
     for id in ids {
         if !is_cleanup_id(id) {
-            return Err(format!("unknown cleanup category: {id}"));
+            return Err(AppError::legacy(format!("unknown cleanup category: {id}")));
         }
     }
     let before: std::collections::HashMap<String, Option<u64>> = ids
@@ -403,11 +405,13 @@ fn parse_clean_sidecar(text: &str) -> std::collections::HashMap<String, u64> {
 /// eyes, delete, measure again, and leave per-category freed bytes in
 /// the sidecar for the parent's verdict. Only pairs with both ends
 /// readable are recorded; the parent treats the rest as unknown.
-pub fn run_admin_clean(ids: &[String]) -> Result<(), String> {
+pub fn run_admin_clean(ids: &[String]) -> Result<(), AppError> {
     let mut before = std::collections::HashMap::new();
     for id in ids {
         if !is_admin_category(id) {
-            return Err(format!("refused outside elevated scope: {id}"));
+            return Err(AppError::legacy(format!(
+                "refused outside elevated scope: {id}"
+            )));
         }
         before.insert(id.clone(), measure_category(id).bytes);
     }
@@ -434,13 +438,15 @@ pub fn run_admin_clean(ids: &[String]) -> Result<(), String> {
 /// Child-side entry for the elevated run: deletes the CONTENTS of the
 /// admin-category dirs only. Refuses anything else (defense in depth:
 // the child never trusts the parent).
-pub fn clean_admin(ids: &[String]) -> Result<(), String> {
+pub fn clean_admin(ids: &[String]) -> Result<(), AppError> {
     if ids.is_empty() {
-        return Err("nothing selected".into());
+        return Err(AppError::legacy("nothing selected"));
     }
     for id in ids {
         if !is_admin_category(id) {
-            return Err(format!("refused outside elevated scope: {id}"));
+            return Err(AppError::legacy(format!(
+                "refused outside elevated scope: {id}"
+            )));
         }
     }
     for id in ids {
@@ -475,7 +481,11 @@ pub fn clean_admin(ids: &[String]) -> Result<(), String> {
                     remove_old_files(&dir, SYSLOG_KEEP_MS);
                 }
             }
-            _ => return Err(format!("refused outside elevated scope: {id}")),
+            _ => {
+                return Err(AppError::legacy(format!(
+                    "refused outside elevated scope: {id}"
+                )));
+            }
         }
     }
     Ok(())
@@ -1237,17 +1247,38 @@ mod tests {
 
     #[test]
     fn clean_selected_refuses_unknown_ids_before_touching_anything() {
-        assert!(clean_selected(&[]).is_err());
-        assert!(clean_selected(&["nope".to_string()]).is_err());
-        assert!(clean_selected(&["../../x".to_string()]).is_err());
+        assert_eq!(
+            clean_selected(&[]).unwrap_err().code,
+            "nothing selected".to_string()
+        );
+        assert_eq!(
+            clean_selected(&["nope".to_string()]).unwrap_err().code,
+            "unknown cleanup category: nope".to_string()
+        );
+        assert_eq!(
+            clean_selected(&["../../x".to_string()]).unwrap_err().code,
+            "unknown cleanup category: ../../x".to_string()
+        );
     }
 
     #[test]
     fn clean_admin_refuses_non_admin_scope() {
-        assert!(clean_admin(&[]).is_err());
-        assert!(clean_admin(&[USER_TEMP_ID.to_string()]).is_err());
-        assert!(clean_admin(&[RECYCLE_BIN_ID.to_string()]).is_err());
-        assert!(clean_admin(&["nope".to_string()]).is_err());
+        assert_eq!(
+            clean_admin(&[]).unwrap_err().code,
+            "nothing selected".to_string()
+        );
+        assert_eq!(
+            clean_admin(&[USER_TEMP_ID.to_string()]).unwrap_err().code,
+            format!("refused outside elevated scope: {USER_TEMP_ID}")
+        );
+        assert_eq!(
+            clean_admin(&[RECYCLE_BIN_ID.to_string()]).unwrap_err().code,
+            format!("refused outside elevated scope: {RECYCLE_BIN_ID}")
+        );
+        assert_eq!(
+            clean_admin(&["nope".to_string()]).unwrap_err().code,
+            "refused outside elevated scope: nope".to_string()
+        );
     }
 
     #[test]
