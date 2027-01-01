@@ -1,7 +1,7 @@
 // errors.test.ts - the dialog mapping users see when a scan fails.
 
 import { describe, expect, it } from "vitest";
-import { errorDialog, findErrorCode } from "../errors";
+import { errorDialog, findErrorCode, isCancelled, normalizeError, toErrorBody } from "../errors";
 import { en } from "../locales/en";
 
 const COPY = {
@@ -77,6 +77,68 @@ describe("errorDialog", () => {
   it("a known code embedded in noise still wins over the unknown fallback", () => {
     const d = errorDialog("download task failed: SESSION_STOPPING", en.errors, COPY);
     expect(d.body).toBe(en.errors.SESSION_STOPPING);
+  });
+});
+
+describe("normalizeError", () => {
+  it("passes legacy strings and other primitives through unchanged", () => {
+    expect(normalizeError("disk gone")).toBe("disk gone");
+    expect(normalizeError(42)).toBe("42");
+    expect(normalizeError(new Error("boom"))).toBe("Error: boom");
+  });
+
+  it("joins a structured code and detail into one technical line", () => {
+    expect(
+      normalizeError({
+        code: "SETTINGS_WRITE_FAILED",
+        detail: "cannot write temp: access denied",
+      }),
+    ).toBe("SETTINGS_WRITE_FAILED: cannot write temp: access denied");
+  });
+
+  it("drops an absent or empty detail", () => {
+    expect(normalizeError({ code: "SETTINGS_WRITE_FAILED", detail: null })).toBe(
+      "SETTINGS_WRITE_FAILED",
+    );
+    expect(normalizeError({ code: "SETTINGS_WRITE_FAILED", detail: "" })).toBe(
+      "SETTINGS_WRITE_FAILED",
+    );
+    expect(normalizeError({ code: "SETTINGS_WRITE_FAILED" })).toBe(
+      "SETTINGS_WRITE_FAILED",
+    );
+  });
+
+  it("maps a structured known code to its locale copy", () => {
+    const raw = { code: "SETTINGS_WRITE_FAILED", detail: "cannot write temp: disk full" };
+    const d = errorDialog(normalizeError(raw), en.errors, COPY);
+    expect(d.title).toBe(en.dialog.somethingWrong);
+    expect(d.body).toBe(en.errors.SETTINGS_WRITE_FAILED);
+    expect(d.key).toBe("SETTINGS_WRITE_FAILED");
+    expect(toErrorBody(raw, en)).toBe(en.errors.SETTINGS_WRITE_FAILED);
+  });
+
+  it("keeps an unknown structured code and its detail in the fallback", () => {
+    const raw = { code: "SOME_NEW_FAILURE", detail: "disk said no" };
+    const line = normalizeError(raw);
+    expect(line).toBe("SOME_NEW_FAILURE: disk said no");
+    expect(toErrorBody(raw, en)).toBe(en.dialog.unknownErrorBody(line));
+  });
+});
+
+describe("isCancelled", () => {
+  it("accepts the exact legacy sentinel only", () => {
+    expect(isCancelled("cancelled")).toBe(true);
+    expect(isCancelled("disk cancelled by policy")).toBe(false);
+    expect(isCancelled("cancelled: later")).toBe(false);
+    expect(isCancelled("Cancelled")).toBe(false);
+  });
+
+  it("accepts a structured error whose code is exactly cancelled", () => {
+    expect(isCancelled({ code: "cancelled", detail: null })).toBe(true);
+    expect(isCancelled({ code: "cancelled", detail: "prompt denied" })).toBe(true);
+    expect(isCancelled({ code: "CANCELLED", detail: null })).toBe(false);
+    expect(isCancelled({ code: "TWEAK_WRITE_FAILED", detail: "cancelled" })).toBe(false);
+    expect(isCancelled(null)).toBe(false);
   });
 });
 

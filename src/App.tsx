@@ -32,7 +32,7 @@ import {
   trayTooltipState,
 } from "./tray";
 import { useLang } from "./i18n";
-import { errorDialog } from "./errors";
+import { errorDialog, normalizeError } from "./errors";
 import { shouldShowUpdateModal } from "./updateFlow";
 import { resolveTheme, type ThemeSetting } from "./theme";
 import { accentTokens, normalizeAccentSetting, type AccentSetting } from "./accent";
@@ -149,7 +149,9 @@ export default function App() {
       })
       .catch((error) => {
         if (live) {
-          void logFrontendError(`GameLoop installation check failed: ${String(error)}`).catch(() => {});
+          void logFrontendError(
+            `GameLoop installation check failed: ${normalizeError(error)}`,
+          ).catch(() => {});
         }
       });
     return () => {
@@ -201,10 +203,15 @@ export default function App() {
   }, [requestExit]);
 
   const showSettingsError = (error: unknown) => {
-    const raw = typeof error === "string" ? error : String(error);
-    setDialogTitle(t.dialog.somethingWrong);
-    setDialogBody(t.dialog.unknownErrorBody(raw));
-    setDialogKey("settings-write-failed");
+    const d = errorDialog(normalizeError(error), t.errors, {
+      somethingWrong: t.dialog.somethingWrong,
+      scanNeedsGame: t.dialog.scanNeedsGame,
+      scanNeedsGameBody: t.dialog.scanNeedsGameBody,
+      unknownErrorBody: t.dialog.unknownErrorBody,
+    });
+    setDialogTitle(d.title);
+    setDialogBody(d.body);
+    setDialogKey(d.key);
   };
 
   // apply the resolved theme to <html>, sync the OS window material
@@ -435,7 +442,7 @@ export default function App() {
         if (statePushSeqRef.current !== snapshotSeq) return;
         // a novel failure gets the localized unknown-error dialog, never
         // a raw English string inside an Arabic UI
-        const raw = typeof e === "string" ? e : String(e);
+        const raw = normalizeError(e);
         setDialogTitle(t.dialog.somethingWrong);
         setDialogBody(t.dialog.unknownErrorBody(raw));
         setDialogKey(`state:${raw}`);
@@ -515,7 +522,7 @@ export default function App() {
       }
       return true;
     } catch (e) {
-      const raw = typeof e === "string" ? e : String(e);
+      const raw = normalizeError(e);
       if (raw.includes("SESSION_STOPPED_DURING_START")) {
         // the user stopped mid-startup: the stop already won and the start
         // correctly aborted, so there is nothing to report - refresh the
@@ -982,7 +989,7 @@ export default function App() {
           cancelLabel={t.dialog.cancel}
           onConfirm={() => {
             quitApp().catch((error: unknown) => {
-              const raw = typeof error === "string" ? error : String(error);
+              const raw = normalizeError(error);
               void logFrontendError(`quit app failed: ${raw}`).catch(() => {});
               setExitConfirm(null);
               setDialogTitle(t.dialog.somethingWrong);

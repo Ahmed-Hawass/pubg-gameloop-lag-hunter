@@ -1,7 +1,45 @@
-// errors.ts - map a backend error string to the dialog the user should see.
+// errors.ts - map a backend error to the dialog the user should see.
 // Extracted verbatim from App.tsx's toggle() so the decision is testable:
 // a known code gets its copy; GAMELOOP_NOT_RUNNING gets the friendly dialog;
 // anything else shows the raw message under the generic title.
+//
+// Commands migrate to structured { code, detail } errors domain by domain;
+// legacy raw strings stay supported through normalizeError.
+
+/** structured backend error shape: machine code plus optional technical detail */
+interface StructuredError {
+  code: string;
+  detail?: unknown;
+}
+
+function structuredError(raw: unknown): StructuredError | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const candidate = raw as { code?: unknown };
+  return typeof candidate.code === "string" ? (raw as StructuredError) : null;
+}
+
+/**
+ * One-line backend error text. Legacy strings pass through unchanged; a
+ * structured error becomes "CODE: detail" (or just "CODE" when no detail
+ * is present) so known-code lookup and the unknown-error fallback keep
+ * showing the technical context.
+ */
+export function normalizeError(raw: unknown): string {
+  const structured = structuredError(raw);
+  if (!structured) return typeof raw === "string" ? raw : String(raw);
+  const { code, detail } = structured;
+  return typeof detail === "string" && detail !== "" ? `${code}: ${detail}` : code;
+}
+
+/**
+ * True only for an explicit cancellation: the exact legacy sentinel or a
+ * structured error whose code is exactly "cancelled". A message that merely
+ * contains the word stays a real failure.
+ */
+export function isCancelled(raw: unknown): boolean {
+  if (raw === "cancelled") return true;
+  return structuredError(raw)?.code === "cancelled";
+}
 
 export interface ErrorDialog {
   /** dialog title */
@@ -99,7 +137,7 @@ export interface ErrorLocale {
  * ChecksView, SystemView, ProcessesView, and PagefileEditor.
  */
 export function toErrorBody(raw: unknown, t: ErrorLocale): string {
-  const msg = typeof raw === "string" ? raw : String(raw);
+  const msg = normalizeError(raw);
   return errorDialog(msg, t.errors, {
     somethingWrong: t.dialog.somethingWrong,
     scanNeedsGame: t.dialog.scanNeedsGame,

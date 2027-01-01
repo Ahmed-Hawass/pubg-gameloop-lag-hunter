@@ -193,6 +193,32 @@ describe("UpdateModal", () => {
     expect(screen.getByText(en.updateRetry)).toBeTruthy();
   });
 
+  it("a structured cancelled code closes silently, and its detail still fails loudly", async () => {
+    const user = userEvent.setup();
+    vi.mocked(saveDialog).mockResolvedValue("C:/dl/app.exe");
+    apiMock.downloadUpdate.mockRejectedValue({ code: "cancelled", detail: null });
+    const first = open();
+    await user.click(screen.getByText(en.updateDownload));
+    await waitFor(() => {
+      expect(first.onClose).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByText(en.updateFailedTitle)).toBeNull();
+    first.unmount();
+
+    apiMock.downloadUpdate.mockRejectedValue({
+      code: "UPDATE_DOWNLOAD_FAILED",
+      detail: "connection reset",
+    });
+    open();
+    await user.click(screen.getByText(en.updateDownload));
+    expect(await screen.findByText(en.updateFailedTitle)).toBeTruthy();
+    expect(
+      screen.getByText(
+        en.dialog.unknownErrorBody("UPDATE_DOWNLOAD_FAILED: connection reset"),
+      ),
+    ).toBeTruthy();
+  });
+
   it("a finished download is never cancelled by the phase change", async () => {
     // the old cleanup watched the PHASE, so the downloading → done
     // transition cancelled the download it had just finished

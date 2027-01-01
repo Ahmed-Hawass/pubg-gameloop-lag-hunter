@@ -222,6 +222,22 @@ describe("ToolsView gaming switches", () => {
     expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
   });
 
+  it("a structured cancelled code rolls back silently too", async () => {
+    const user = userEvent.setup();
+    apiMock.setTweak.mockRejectedValue({ code: "cancelled", detail: null });
+    openGaming();
+    await user.click(screen.getByText(en.toolGamingTweaks));
+    const row = await screen.findByText(en.tweakDvrTitle);
+    const sw = within(row.closest(".switch-row")!).getByRole("switch");
+    await user.click(sw);
+    await waitFor(() => {
+      const live = screen.getByText(en.tweakDvrTitle).closest<HTMLElement>(".switch-row")!;
+      expect(within(live).getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    });
+    expect(screen.queryByText(en.tweakFailed)).toBeNull();
+    expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
+  });
+
   it("landing names the tab with its scope line above the cards", async () => {
     openGaming();
     // static header, not an intro card: present on every visit, and it

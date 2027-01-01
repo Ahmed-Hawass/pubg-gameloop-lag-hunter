@@ -13,6 +13,7 @@ use crate::engine::cleanup::{
     CleanupCategory, CleanupHistory, CleanupProgress, CleanupResult, CleanupScan,
 };
 use crate::engine::emulator::InstallationStatus;
+use crate::engine::error::AppError;
 use crate::engine::icons::ProcessIcon;
 use crate::engine::settings::Settings;
 use crate::engine::startup::StartupEntry;
@@ -155,6 +156,11 @@ fn sample_ui_state() -> UiState {
 fn build_structs() -> Map<String, Value> {
     let mut structs = Map::new();
 
+    put_struct(
+        &mut structs,
+        "AppError",
+        AppError::with_detail("SETTINGS_WRITE_FAILED", "cannot write temp: access denied"),
+    );
     put_struct(
         &mut structs,
         "Diagnosis",

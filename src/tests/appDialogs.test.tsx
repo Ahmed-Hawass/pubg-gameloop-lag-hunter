@@ -579,6 +579,21 @@ describe("App pushed dialogs", () => {
     delete document.documentElement.dataset.backdrop;
   });
 
+  it("a structured settings failure shows the translated settings message", async () => {
+    const user = userEvent.setup();
+    boot({ status: "idle", ui: null });
+    await screen.findByText(en.scanIdleStart);
+    await user.click(screen.getByRole("button", { name: en.settings }));
+    const group = await screen.findByRole("radiogroup", { name: en.theme });
+    apiMock.setTheme.mockRejectedValueOnce({
+      code: "SETTINGS_WRITE_FAILED",
+      detail: "cannot write temp: access denied",
+    });
+    await user.click(within(group).getByRole("radio", { name: en.themeLight }));
+    expect(await screen.findByText(en.errors.SETTINGS_WRITE_FAILED)).toBeTruthy();
+    expect(screen.queryByText(/access denied/)).toBeNull();
+  });
+
   it("an older failed duration write never undoes the newer choice", async () => {
     const user = userEvent.setup();
     boot({ status: "idle", ui: null });

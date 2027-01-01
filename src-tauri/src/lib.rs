@@ -11,6 +11,7 @@ mod contract;
 
 use std::time::Duration;
 
+use engine::error::AppError;
 use engine::session::{self, Engine};
 use engine::types::{SessionStatus, StopReason, UiState};
 
@@ -649,7 +650,7 @@ async fn delete_all_sessions(exclude_id: Option<String>) -> Result<Vec<String>, 
 /// the user SAW but the log never recorded is a failure we cannot debug
 /// from a user-sent log file (the open_path os-error-2 case shipped for
 /// weeks before anyone noticed it was invisible in the log).
-fn log_err<T>(cmd: &str, res: &Result<T, String>) {
+fn log_err<T, E: std::fmt::Display>(cmd: &str, res: &Result<T, E>) {
     if let Err(e) = res {
         engine::logging::warn(&format!("ipc {cmd} failed: {e}"));
     }
@@ -687,7 +688,7 @@ fn get_settings() -> engine::settings::Settings {
 }
 
 #[tauri::command]
-fn set_language(lang: String) -> Result<String, String> {
+fn set_language(lang: String) -> Result<String, AppError> {
     // update() serializes the read-modify-write: concurrent set_* commands
     // used to race on load→mutate→save and lose each other's changes
     engine::settings::update(|s| {
@@ -697,7 +698,7 @@ fn set_language(lang: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn set_theme(theme: String) -> Result<String, String> {
+fn set_theme(theme: String) -> Result<String, AppError> {
     engine::settings::update(|s| {
         s.theme = engine::settings::normalize_theme(&theme);
         s.theme.clone()
@@ -705,7 +706,7 @@ fn set_theme(theme: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn set_accent(accent: String) -> Result<String, String> {
+fn set_accent(accent: String) -> Result<String, AppError> {
     engine::settings::update(|s| {
         s.accent = engine::settings::normalize_accent(&accent);
         s.accent.clone()
@@ -758,7 +759,7 @@ fn apply_window_backdrop(win: &tauri::WebviewWindow, light: bool) -> bool {
 }
 
 #[tauri::command]
-fn finish_onboarding() -> Result<(), String> {
+fn finish_onboarding() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.onboarding_done = true;
     })
@@ -768,7 +769,7 @@ fn finish_onboarding() -> Result<(), String> {
 /// EVER, the first time the app confirms the game is running. The dismissal
 /// itself is the user's click; this only records it.
 #[tauri::command]
-fn finish_game_advice() -> Result<(), String> {
+fn finish_game_advice() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.game_advice_done = true;
     })
@@ -777,7 +778,7 @@ fn finish_game_advice() -> Result<(), String> {
 /// Mark the stay-in-game advice as seen - it shows once EVER, the first time
 /// a running session measures the game window in the background.
 #[tauri::command]
-fn finish_background_advice() -> Result<(), String> {
+fn finish_background_advice() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.background_advice_done = true;
     })
@@ -789,7 +790,7 @@ fn finish_background_advice() -> Result<(), String> {
 /// survive until the user explicitly closes it. A repeated id is a
 /// no-op, never a duplicate row.
 #[tauri::command]
-fn dismiss_intro_card(id: String) -> Result<(), String> {
+fn dismiss_intro_card(id: String) -> Result<(), AppError> {
     engine::settings::update(|s| {
         engine::settings::note_dismissed_cards(&mut s.dismissed_cards, &id);
     })
@@ -799,14 +800,14 @@ fn dismiss_intro_card(id: String) -> Result<(), String> {
 /// again on its next visit. The reset itself is the user's click; this
 /// only records it, through the same serialized update as every write.
 #[tauri::command]
-fn reset_intro_cards() -> Result<(), String> {
+fn reset_intro_cards() -> Result<(), AppError> {
     engine::settings::update(|s| {
         s.dismissed_cards.clear();
     })
 }
 
 #[tauri::command]
-fn set_auto_stop(minutes: u32) -> Result<u32, String> {
+fn set_auto_stop(minutes: u32) -> Result<u32, AppError> {
     engine::settings::update(|s| {
         s.auto_stop_minutes = engine::settings::clamp_auto_stop(minutes);
         s.auto_stop_minutes
@@ -817,7 +818,7 @@ fn set_auto_stop(minutes: u32) -> Result<u32, String> {
 /// levels before sending; the engine only guards the range and hands
 /// the stored value back, like every other set_* command.
 #[tauri::command]
-fn set_ui_zoom(pct: u32) -> Result<u32, String> {
+fn set_ui_zoom(pct: u32) -> Result<u32, AppError> {
     engine::settings::update(|s| {
         s.ui_zoom_pct = engine::settings::clamp_ui_zoom(pct);
         s.ui_zoom_pct
@@ -827,7 +828,7 @@ fn set_ui_zoom(pct: u32) -> Result<u32, String> {
 /// Persist the show-unsupported-rows preference (Tools reveals rows the
 /// machine cannot run, greyed with their translated reason).
 #[tauri::command]
-fn set_show_unsupported(show: bool) -> Result<bool, String> {
+fn set_show_unsupported(show: bool) -> Result<bool, AppError> {
     engine::settings::update(|s| {
         s.show_unsupported = show;
         s.show_unsupported
@@ -868,11 +869,13 @@ fn update_already_announced(version: String) -> bool {
 
 /// Mark a version as announced (called when the modal is SHOWN).
 #[tauri::command]
-fn announce_update(version: String) -> Result<(), String> {
+fn announce_update(version: String) -> Result<(), AppError> {
     // the value is clamped HERE, not only on the next load: the settings
     // writer sanitizes BEFORE the mutation, so an unbounded string would
     // have grown the file for as long as the app ran
-    let clean = engine::update::clean_version(&version).ok_or("update version is not valid")?;
+    let clean = engine::update::clean_version(&version).ok_or_else(|| {
+        AppError::with_detail("UPDATE_VERSION_INVALID", "update version is not valid")
+    })?;
     engine::settings::update(|s| {
         s.announced_update_version = Some(clean);
     })

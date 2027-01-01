@@ -136,6 +136,8 @@ export const ar: Locale = {
     SESSION_STOPPING: "لا يزال الفحص السابق قيد الحفظ. حاول مرة أخرى بعد قليل.",
     SESSION_RUNNING: "لا يمكن حذف الفحص الجاري.",
     APP_SHUTTING_DOWN: "التطبيق قيد الإغلاق. حاول مرة أخرى.",
+    SETTINGS_WRITE_FAILED: "تعذّر حفظ إعداداتك. حاول مرة أخرى.",
+    UPDATE_VERSION_INVALID: "إصدار التحديث هذا غير صالح.",
     PF_READ_FAILED: "تعذّرت قراءة إعدادات ملف الترحيل.",
     PF_DRIVE_INVALID: "هذا القرص غير متاح لملف الترحيل.",
     PF_MODE_INVALID: "وضع ملف الترحيل هذا غير صالح.",

@@ -8,7 +8,7 @@ import { Check, CheckCircle2, History, Info, LoaderCircle } from "lucide-react";
 import { Button, Dialog } from "../../components/components";
 import { PageIntro } from "../../components/sections";
 import { api, type CleanupCategory, type CleanupHistory, type CleanupResult, type CleanupScan } from "../../bridge";
-import type { Notice } from "../../errors";
+import { isCancelled, normalizeError, type Notice } from "../../errors";
 import { useLang } from "../../i18n";
 import { useHour12 } from "../../useHour12";
 import { useRovingRadio } from "../../useRovingRadio";
@@ -246,10 +246,10 @@ export function SweepSection(props: {
         // refresh only leaves the old sizes painted, never wrong data
       }
     } catch (e) {
-      const raw = typeof e === "string" ? e : String(e);
+      const raw = normalizeError(e);
       // a refused elevation is a choice, not a failure (same
-      // exact-"cancelled" contract as the switch flips above)
-      if (raw === "cancelled") return;
+      // exact-cancellation contract as the switch flips above)
+      if (isCancelled(e)) return;
       failNotice({ title: t.dialog.somethingWrong, body: t.dialog.unknownErrorBody(raw) });
     } finally {
       clBusyRef.current = false;

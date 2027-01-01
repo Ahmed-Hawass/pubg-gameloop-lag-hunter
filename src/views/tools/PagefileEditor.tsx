@@ -13,7 +13,7 @@ import {
   notifyFeatureStateChanged,
   type PagefileSettings,
 } from "../../bridge";
-import { toErrorBody, type Notice } from "../../errors";
+import { isCancelled, toErrorBody, type Notice } from "../../errors";
 import { useLang } from "../../i18n";
 import { useModalSignal, useYieldToAppDialog } from "./useModalSignals";
 import { syncPagefileWorkingCopies } from "./pagefileSync";
@@ -105,9 +105,8 @@ export function PagefileEditor(props: {
       if (dirtyRef.current) return;
       // the editor reads nothing guessed: an inline honest error, the
       // rest of the page keeps working (the window-focus retry rescues)
-      const raw = typeof e === "string" ? e : String(e);
       setPfSettings(null);
-      setPfError(pfErrorBody(raw));
+      setPfError(pfErrorBody(e));
       onPfSettled(true);
     }
   };
@@ -226,10 +225,9 @@ export function PagefileEditor(props: {
       setRebootModal(true);
       void reloadPf();
     } catch (e) {
-      const raw = typeof e === "string" ? e : String(e);
       // a refused elevation is a choice, not a failure: silent, like flips
-      if (raw === "cancelled") return;
-      failNotice({ title: t.dialog.somethingWrong, body: pfErrorBody(raw) });
+      if (isCancelled(e)) return;
+      failNotice({ title: t.dialog.somethingWrong, body: pfErrorBody(e) });
     } finally {
       releaseWrite();
     }
@@ -264,9 +262,8 @@ export function PagefileEditor(props: {
       );
     } catch (e) {
       releaseWrite();
-      const raw = typeof e === "string" ? e : String(e);
-      if (raw === "cancelled") return;
-      failNotice({ title: t.dialog.somethingWrong, body: pfErrorBody(raw) });
+      if (isCancelled(e)) return;
+      failNotice({ title: t.dialog.somethingWrong, body: pfErrorBody(e) });
       return;
     }
     if (warning === "off" || warning === "small") {
