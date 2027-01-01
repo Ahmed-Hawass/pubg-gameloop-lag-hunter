@@ -10,6 +10,11 @@ code stays diagnosable, honest, and safe to modify as it grows.
   appears in a component, move it to the engine.
 - `src/bridge.ts` is the only frontend file that talks to Tauri: commands,
   events, window chrome, and dialogs all go through it.
+- The Rust and TypeScript wire shapes are pinned by `src-tauri/contract.json`:
+  the Rust test proves the snapshot matches what the serializers emit, and
+  `src/tests/contract.test.ts` proves `bridge.ts` matches the snapshot. When a
+  wire field, enum value, event, or command changes, run `npm run contract`
+  and update `bridge.ts` in the same change.
 - The backend sends machine keys, never human sentences. Every user-facing
   string lives in `src/locales/en.ts` and `src/locales/ar.ts` in 1:1 parity,
   written in the same edit.

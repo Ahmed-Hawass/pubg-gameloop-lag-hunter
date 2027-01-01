@@ -11,6 +11,7 @@
     "lint": "eslint . --max-warnings=0",
     "tauri": "tauri",
     "verify": "node scripts/verify.mjs",
+    "contract": "node scripts/contract.mjs",
     "release-check": "node scripts/release-check.mjs",
     "checksum": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/checksum.ps1"
   },
