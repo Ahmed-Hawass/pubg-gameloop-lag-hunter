@@ -4,7 +4,10 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.1.2] - 2027-01-01
+
+### Changed
+- Page File drive selection now uses a soft accent fill, and its size fields keep a subtler border.
 
 ### Fixed
 - When GameLoop closes during a scan, the dialog explaining that it closed now appears instead of the session ending without a message.
@@ -12,6 +15,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Security
 - Startup program entries now send only the icon image to the interface, never the program's file path.
+
+## [2.1.1] - 2027-01-01
+
+### Fixed
+- Cards and inset lists now use soft fills instead of visible outer outlines and card shadows.
+- Interface rows keep clear hover and keyboard focus without decorative borders.
 
 ## [2.1.0] - 2026-12-31
 

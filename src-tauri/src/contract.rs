@@ -656,7 +656,9 @@ mod tests {
             std::fs::write(&path, &expected).expect("write contract snapshot");
             return;
         }
-        let actual = std::fs::read_to_string(&path).unwrap_or_default();
+        let actual = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert_eq!(
             actual, expected,
             "src-tauri/contract.json is stale; run `npm run contract` and update src/bridge.ts"

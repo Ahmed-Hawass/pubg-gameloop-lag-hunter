@@ -1,15 +1,15 @@
 {
-  "version": "2.1.0",
+  "version": "2.1.2",
   "en": [
-    "A fresh Windows 11 look with light and dark themes and one accent color across the app.",
-    "The window uses Mica or Acrylic, and the accent can follow your system accent.",
-    "Disk cleanup now walks through scan, review, clean, and done as separate stages.",
-    "Danger and warning text and buttons stay readable in both themes."
+    "When GameLoop closes during a scan, a clear message explains why it stopped.",
+    "A failed settings save now explains the problem and lets you retry.",
+    "Choose a Page File drive with a softer accent highlight and clearer size fields.",
+    "Your startup programs' file paths stay private; the app receives only their icons."
   ],
   "ar": [
-    "مظهر جديد على طراز Windows 11 بسمتين فاتحة وداكنة ولون تمييز واحد في التطبيق.",
-    "تكتسي النافذة بخامة Windows 11 الشفافة، ويمكن للون التمييز أن يتبع لون تمييز النظام.",
-    "تنظيف القرص يسير الآن بمراحل منفصلة: الفحص، ثم المراجعة، ثم التنظيف، ثم الانتهاء.",
-    "نصوص التحذيرات والأزرار الحمراء والصفراء تبقى مقروءة في السمتين."
+    "تظهر رسالة عند إغلاق GameLoop أثناء الفحص.",
+    "عند فشل حفظ الإعدادات، يوضح البرنامج المشكلة ويتيح المحاولة مجددًا.",
+    "اختيار قرص ملف الترحيل أوضح، وحقول الحجم أسهل قراءة.",
+    "يعرض البرنامج أيقونات برامج بدء التشغيل دون مساراتها."
   ]
 }

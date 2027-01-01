@@ -175,7 +175,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 0;
-  border-block-end: 1px solid var(--border);
+  border-block-end: none;
 }
 .spec-row:last-child {
   border-block-end: none;
@@ -240,7 +240,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
-  border-block-end: 1px solid var(--border);
+  border-block-end: none;
   animation: rise-in 0.3s var(--ease) both;
 }
 .proc-row:last-child {
@@ -1166,8 +1166,8 @@
   flex-wrap: wrap;
 }
 /* drive picker cards: letter over free space over mode, wrapping;
-   selection keeps the shared primary ring (never a fill: the letter
-   must stay legible in both themes) */
+   selection uses a soft accent fill, while keyboard focus keeps the
+   shared focus ring as a separate state */
 .pf-drive {
   flex: 1;
   min-width: 120px;
@@ -1185,8 +1185,8 @@
   cursor: pointer;
 }
 .pf-drive.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--primary-dim);
+  background: var(--primary-dim);
+  border-color: transparent;
 }
 .pf-drive:disabled {
   cursor: not-allowed;
@@ -1231,7 +1231,7 @@
 .pf-field input {
   width: 130px;
   background: var(--elev-3);
-  border: 1px solid var(--border-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 8px 10px;
   color: var(--text-1);
