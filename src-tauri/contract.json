@@ -125,6 +125,10 @@
     ]
   },
   "structs": {
+    "AppError": [
+      "code",
+      "detail"
+    ],
     "Bars": [
       "cpu",
       "disk",

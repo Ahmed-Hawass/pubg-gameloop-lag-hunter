@@ -89,6 +89,12 @@ export interface UiState {
 export type SessionStatus = "idle" | "running" | "stopping" | "finished";
 export type GameLoopInstallationStatus = "installed" | "not_installed" | "unknown";
 
+/** structured command failure: machine code plus optional technical detail */
+export interface AppError {
+  code: string;
+  detail: string | null;
+}
+
 export interface StatusPayload {
   status: SessionStatus;
   ui: UiState | null;

@@ -10,7 +10,7 @@
 // nothing.
 
 import { useCallback, useState } from "react";
-import { errorDialog, type ErrorLocale, type Notice } from "./errors";
+import { errorDialog, normalizeError, type ErrorLocale, type Notice } from "./errors";
 
 export function useActionFailure(t: ErrorLocale): {
   notice: Notice | null;
@@ -21,7 +21,7 @@ export function useActionFailure(t: ErrorLocale): {
   const [notice, setNotice] = useState<Notice | null>(null);
   const onFailure = useCallback(
     (e: unknown) => {
-      const msg = typeof e === "string" ? e : String(e);
+      const msg = normalizeError(e);
       const d = errorDialog(msg, t.errors, {
         somethingWrong: t.dialog.somethingWrong,
         scanNeedsGame: t.dialog.scanNeedsGame,
