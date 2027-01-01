@@ -160,7 +160,7 @@
   align-items: center;
   gap: 13px;
   padding: 13px 16px;
-  border-block-end: 1px solid var(--border);
+  border-block-end: none;
   transition: background 0.12s;
 }
 .session-list li:last-child {
