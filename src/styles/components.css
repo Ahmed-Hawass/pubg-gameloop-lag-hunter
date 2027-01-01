@@ -110,15 +110,15 @@
 }
 .card {
   background: var(--elev-1);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
 }
 .card-sm {
   background: var(--elev-1);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
 }
 /* state fill: a card carrying a state fills its whole surface with the
    tone (healthy cards stay plain surface, warnings fill warn, errors
@@ -223,7 +223,7 @@
   display: flex;
   flex-direction: column;
   background: var(--bg-2);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
@@ -232,7 +232,7 @@
   align-items: center;
   gap: 12px;
   padding: 11px 14px;
-  border-block-end: 1px solid var(--border);
+  border-block-end: none;
   font-size: 12.5px;
   color: var(--text-2);
   line-height: 1.5;
