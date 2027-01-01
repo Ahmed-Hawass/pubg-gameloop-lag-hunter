@@ -545,7 +545,7 @@ async fn schedule_reboot() -> Result<(), String> {
 async fn session_start(
     app: tauri::AppHandle,
     auto_stop_secs: Option<u64>,
-) -> Result<StatusPayload, String> {
+) -> Result<StatusPayload, AppError> {
     let _t = engine::logging::timed("ipc: session_start");
     // start() runs PowerShell probes (RAM/disks on cache miss, visibility,
     // gpu clocks) + creates the session files - all blocking, all parked on
@@ -566,7 +566,7 @@ async fn session_start(
         eng.start(Some(bounded))
     })
     .await
-    .map_err(|e| format!("session start task failed: {e}"))??;
+    .map_err(|e| AppError::legacy(format!("session start task failed: {e}")))??;
     // emulator probe + liveness guard + window-visibility probe: every ~5s
     // while running. If GameLoop dies mid-session, 3 consecutive misses
     // (~15s) stop the scan. The visibility probe (a transient PowerShell call)
@@ -584,7 +584,7 @@ async fn session_start(
 }
 
 #[tauri::command]
-async fn session_stop(app: tauri::AppHandle) -> Result<StatusPayload, String> {
+async fn session_stop(app: tauri::AppHandle) -> Result<StatusPayload, AppError> {
     let _t = engine::logging::timed_with("ipc: session_stop", 3_000);
     // the stop path sleeps 600ms + reads the whole samples file back from
     // disk - genuinely blocking work, parked on the blocking pool so the
@@ -594,7 +594,7 @@ async fn session_stop(app: tauri::AppHandle) -> Result<StatusPayload, String> {
     let eng = session::init_global();
     let _report = tauri::async_runtime::spawn_blocking(move || eng.stop())
         .await
-        .map_err(|e| format!("stop task failed: {e}"))??;
+        .map_err(|e| AppError::legacy(format!("stop task failed: {e}")))??;
     // the report path is intentionally unread here: the UI loads the
     // finished session's report via load_report when the user opens it
     let _ = push_state(&app);
@@ -631,23 +631,23 @@ async fn session_entries() -> Vec<engine::storage::SessionEntry> {
 }
 
 #[tauri::command]
-async fn load_report(id: String) -> Result<engine::storage::FriendlyReport, String> {
+async fn load_report(id: String) -> Result<engine::storage::FriendlyReport, AppError> {
     let _t = engine::logging::timed("ipc: load_report");
     let res = tauri::async_runtime::spawn_blocking(move || engine::storage::friendly_report(&id))
         .await
-        .map_err(|e| format!("load report task failed: {e}"));
+        .map_err(|e| AppError::legacy(format!("load report task failed: {e}")));
     log_err("load_report", &res);
     res?
 }
 
 #[tauri::command]
-async fn delete_session(id: String) -> Result<(), String> {
+async fn delete_session(id: String) -> Result<(), AppError> {
     let _t = engine::logging::timed("ipc: delete_session");
     let res = tauri::async_runtime::spawn_blocking(move || {
         session::init_global().delete_session_guarded(&id)
     })
     .await
-    .map_err(|e| format!("delete task failed: {e}"));
+    .map_err(|e| AppError::legacy(format!("delete task failed: {e}")));
     log_err("delete_session", &res);
     res?
 }
@@ -659,13 +659,13 @@ async fn delete_session(id: String) -> Result<(), String> {
 /// lock the frontend can't lose). The engine serializes this against
 /// session start, so a session born mid-delete cannot slip into the walk.
 #[tauri::command]
-async fn delete_all_sessions(exclude_id: Option<String>) -> Result<Vec<String>, String> {
+async fn delete_all_sessions(exclude_id: Option<String>) -> Result<Vec<String>, AppError> {
     let _t = engine::logging::timed("ipc: delete_all_sessions");
     let res = tauri::async_runtime::spawn_blocking(move || {
         session::init_global().delete_all_sessions_guarded(exclude_id.as_deref())
     })
     .await
-    .map_err(|e| format!("delete-all task failed: {e}"));
+    .map_err(|e| AppError::legacy(format!("delete-all task failed: {e}")));
     log_err("delete_all_sessions", &res);
     res?
 }

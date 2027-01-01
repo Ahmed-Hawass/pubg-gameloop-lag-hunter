@@ -309,6 +309,25 @@ describe("ReportsView", () => {
     expect(onDeleted).toHaveBeenCalledWith("session-1");
   });
 
+  it("a structured delete failure shows translated copy without technical detail", async () => {
+    const user = userEvent.setup();
+    apiMock.sessionEntries.mockResolvedValue(entries);
+    apiMock.deleteSession.mockRejectedValueOnce({
+      code: "SESSION_RUNNING",
+      detail: "live writer session-1",
+    });
+    open();
+    await screen.findByText("2026-09-25 10:00");
+    const row = screen
+      .getByRole("button", { name: `${en.reportOpenLabel("2026-09-25 10:00", en.clean)}` })
+      .closest("li")!;
+    await user.click(within(row).getByRole("button", { name: en.deleteSession }));
+    await screen.findByText(en.dialog.deleteTitle);
+    await user.click(screen.getByText(en.dialog.delete));
+    expect(await screen.findByText(en.errors.SESSION_RUNNING)).toBeTruthy();
+    expect(screen.queryByText(/live writer/)).toBeNull();
+  });
+
   it("delete-all names the count, passes the live id, and locks while running", async () => {
     const user = userEvent.setup();
     apiMock.sessionEntries.mockResolvedValue(entries);
