@@ -168,7 +168,7 @@ pub fn run_elevated_action(args: &[String]) -> i32 {
             Ok(()) => EXIT_OK,
             Err(e) => {
                 super::logging::warn(&format!("elevated startup unlock: {e}"));
-                if e.starts_with("startup unlock refused") {
+                if e.code == "STARTUP_UNLOCK_REFUSED" {
                     EXIT_USAGE
                 } else {
                     EXIT_FAILED
