@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Page File drive selection now uses a soft accent fill, and its size fields keep a subtler border.
+
 ## [2.1.1] - 2027-01-01
 
 ### Fixed
