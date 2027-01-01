@@ -6,6 +6,9 @@ pub mod engine;
 pub mod snap_overlay;
 pub mod tray;
 
+#[cfg(test)]
+mod contract;
+
 use std::time::Duration;
 
 use engine::session::{self, Engine};

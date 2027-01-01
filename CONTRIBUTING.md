@@ -50,6 +50,7 @@ Anything that samples, caches, or stores must have a cap.
 ```bash
 npx tauri dev                                            # dev mode
 npm run verify                                           # every push gate, see below
+npm run contract                                         # regenerate the Rust/TypeScript wire snapshot
 npm run release-check                                    # version sources and notes.json
 cargo test --manifest-path src-tauri/Cargo.toml --all-targets  # engine tests, must stay green
 npm test                                                 # frontend tests with coverage floor
