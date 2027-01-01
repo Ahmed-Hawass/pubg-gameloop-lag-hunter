@@ -6,6 +6,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- When GameLoop closes during a scan, the dialog explaining that it closed now appears instead of the session ending without a message.
+
+### Security
+- Startup program entries now send only the icon image to the interface, never the program's file path.
+
 ## [2.1.0] - 2026-12-31
 
 ### Changed
