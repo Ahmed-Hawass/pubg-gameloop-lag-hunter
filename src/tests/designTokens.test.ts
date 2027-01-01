@@ -18,6 +18,20 @@ const welcome = read("src/styles/welcome.css");
 const indexHtml = read("index.html");
 const sweep = read("src/views/tools/SweepSection.tsx");
 
+describe("soft-fill surface contract", () => {
+  it("renders cards and inset lists without outer outlines or card shadows", () => {
+    expect(components).toMatch(
+      /\.card\s*\{[^}]*background: var\(--elev-1\);[^}]*border: none;/,
+    );
+    expect(components).toMatch(
+      /\.card-sm\s*\{[^}]*background: var\(--elev-1\);[^}]*border: none;/,
+    );
+    expect(components).toMatch(
+      /\.inset-list\s*\{[^}]*background: var\(--bg-2\);[^}]*border: none;/,
+    );
+  });
+});
+
 describe("dynamic spot tokens", () => {
   it("derive the artwork palette from the live accent and keep one yellow highlight", () => {
     expect(tokens).toContain("--spot-primary: var(--accent);");
