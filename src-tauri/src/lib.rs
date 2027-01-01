@@ -198,7 +198,7 @@ async fn startup_entries() -> Vec<engine::startup::StartupEntry> {
 async fn set_startup_enabled(
     id: String,
     enabled: bool,
-) -> Result<Vec<engine::startup::StartupEntry>, String> {
+) -> Result<Vec<engine::startup::StartupEntry>, AppError> {
     let _t = engine::logging::timed("ipc: set_startup_enabled");
     let res = tauri::async_runtime::spawn_blocking(move || {
         Ok(with_startup_icons(engine::startup::set_startup_enabled(
@@ -206,7 +206,12 @@ async fn set_startup_enabled(
         )?))
     })
     .await
-    .map_err(|e| format!("startup flip task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(
+            "STARTUP_WRITE_FAILED",
+            format!("startup flip task failed: {e}"),
+        )
+    })?;
     log_err("set_startup_enabled", &res);
     res
 }
@@ -222,16 +227,16 @@ async fn set_startup_enabled(
 async fn set_startup_enabled_admin(
     id: String,
     enabled: bool,
-) -> Result<Vec<engine::startup::StartupEntry>, String> {
+) -> Result<Vec<engine::startup::StartupEntry>, AppError> {
     let _t = engine::logging::timed("ipc: set_startup_enabled_admin");
     let res = tauri::async_runtime::spawn_blocking(move || {
-        let (source, name) =
-            engine::startup::parse_entry_id(&id).ok_or_else(|| "STARTUP_UNKNOWN_ID".to_string())?;
+        let (source, name) = engine::startup::parse_entry_id(&id)
+            .ok_or_else(|| AppError::new("STARTUP_UNKNOWN_ID"))?;
         let fresh = engine::startup::startup_list();
         let entry = fresh
             .iter()
             .find(|e| e.id == id)
-            .ok_or_else(|| "STARTUP_UNKNOWN_ID".to_string())?;
+            .ok_or_else(|| AppError::new("STARTUP_UNKNOWN_ID"))?;
         if entry.locked {
             let code = engine::elevate::elevate_startup_unlock(source.as_str(), &name)?;
             engine::elevate::map_exit_code(code)?;
@@ -241,7 +246,12 @@ async fn set_startup_enabled_admin(
         )?))
     })
     .await
-    .map_err(|e| format!("startup admin flip task failed: {e}"))?;
+    .map_err(|e| {
+        AppError::with_detail(
+            "STARTUP_WRITE_FAILED",
+            format!("startup admin flip task failed: {e}"),
+        )
+    })?;
     log_err("set_startup_enabled_admin", &res);
     res
 }

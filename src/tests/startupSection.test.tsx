@@ -221,6 +221,45 @@ describe("StartupSection", () => {
     expect(screen.queryByText(en.dialog.somethingWrong)).toBeNull();
   });
 
+  it("structured unknown-id failures resync and map to translated copy", async () => {
+    const user = userEvent.setup();
+    apiMock.startupEntries.mockClear();
+    apiMock.startupEntries.mockResolvedValue([entry({ enabled: true })]);
+    apiMock.setStartupEnabled.mockClear();
+    apiMock.setStartupEnabled.mockRejectedValue({
+      code: "STARTUP_UNKNOWN_ID",
+      detail: "entry disappeared mid-flight",
+    });
+    open();
+    await screen.findByText("Discord");
+    await user.click(
+      screen.getByRole("button", { name: `${en.startupDisable} Discord` }),
+    );
+    await screen.findByText(en.errors.STARTUP_UNKNOWN_ID);
+    await waitFor(() => {
+      expect(apiMock.startupEntries).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText(/entry disappeared mid-flight/)).toBeNull();
+  });
+
+  it("structured write failures show translated copy without technical detail", async () => {
+    const user = userEvent.setup();
+    apiMock.startupEntries.mockResolvedValue([entry({ enabled: false })]);
+    apiMock.setStartupEnabled.mockRejectedValue({
+      code: "STARTUP_WRITE_FAILED",
+      detail: "overlay write failed: access denied",
+    });
+    open();
+    await screen.findByText("Discord");
+    await user.click(
+      screen.getByRole("button", { name: `${en.startupEnable} Discord` }),
+    );
+    await screen.findByText(en.startupEnableConfirmTitle);
+    await user.click(screen.getByRole("button", { name: en.startupEnable }));
+    await screen.findByText(en.errors.STARTUP_WRITE_FAILED);
+    expect(screen.queryByText(/access denied/)).toBeNull();
+  });
+
   it("a failed read is an honest error panel, never a guessed list", async () => {
     apiMock.startupEntries.mockRejectedValue("boom");
     open();
