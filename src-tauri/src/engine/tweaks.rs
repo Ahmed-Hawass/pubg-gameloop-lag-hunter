@@ -25,6 +25,7 @@
 // rollback, never a dialog. BIOS-level changes stay read-only checks
 // with a deep link, never a button here.
 
+use super::error::AppError;
 use serde::Serialize;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -120,11 +121,12 @@ pub struct TweakResult {
     pub verified: bool,
 }
 
-/// Map a registry tool failure to its machine key, keeping the technical
-/// detail in the app log: dialogs show the localized key, never raw prose.
-fn reg_error(key: &str, context: &str, e: &dyn std::fmt::Display) -> String {
+/// Map a registry tool failure to its machine key plus optional technical
+/// detail: dialogs show the localized key, the detail stays in the app log
+/// and the unknown-error fallback.
+fn reg_error(key: &str, context: &str, e: &dyn std::fmt::Display) -> AppError {
     super::logging::warn(&format!("tweak registry {context}: {e}"));
-    key.to_string()
+    AppError::with_detail(key, format!("{context}: {e}"))
 }
 
 /// Live numeric read from an HKCU subkey. Ok(None) = value does not exist.
@@ -133,7 +135,7 @@ fn reg_error(key: &str, context: &str, e: &dyn std::fmt::Display) -> String {
 /// conflation is what the old empty-output PowerShell read got wrong).
 /// Numeric values may be DWORDs or decimal REG_SZ text (Control Panel\Mouse
 /// uses strings).
-fn read_dword(subkey: &str, name: &str) -> Result<Option<u32>, String> {
+fn read_dword(subkey: &str, name: &str) -> Result<Option<u32>, AppError> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let key = hkcu
         .open_subkey(subkey)
@@ -160,7 +162,7 @@ fn read_dword(subkey: &str, name: &str) -> Result<Option<u32>, String> {
 /// Write a DWORD to an HKCU subkey, creating the VALUE if absent (same
 /// semantics as the Settings toggle itself). The value is always our own
 /// validated constant - never user input.
-fn write_dword(subkey: &str, name: &str, value: u32) -> Result<(), String> {
+fn write_dword(subkey: &str, name: &str, value: u32) -> Result<(), AppError> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (key, _) = hkcu
         .create_subkey(subkey)
@@ -173,7 +175,7 @@ fn write_dword(subkey: &str, name: &str, value: u32) -> Result<(), String> {
 /// (same semantics as write_dword: mirrors what Settings itself does).
 /// The value is always constructed by our own pure builders - never raw
 /// user input.
-fn write_string(subkey: &str, name: &str, value: &str) -> Result<(), String> {
+fn write_string(subkey: &str, name: &str, value: &str) -> Result<(), AppError> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (key, _) = hkcu
         .create_subkey(subkey)
@@ -190,7 +192,7 @@ fn write_string(subkey: &str, name: &str, value: &str) -> Result<(), String> {
 /// a build never had (Storage Sense policy) keep their own refusal first.
 /// NOTE: the handle opens with write access - deleting through a
 /// read-only handle is os error 5, the same lesson as the SS write path.
-fn delete_value(subkey: &str, name: &str) -> Result<(), String> {
+fn delete_value(subkey: &str, name: &str) -> Result<(), AppError> {
     use std::io::ErrorKind::NotFound;
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let key = match hkcu.open_subkey_with_flags(subkey, winreg::enums::KEY_SET_VALUE) {
@@ -218,7 +220,7 @@ fn delete_value(subkey: &str, name: &str) -> Result<(), String> {
 /// Live string read from an HKCU subkey. Ok(None) = key or value does not
 /// exist. Other errors travel as Err (same strictness as read_dword: a
 /// probe failure is never silently conflated with "value missing").
-fn read_string(subkey: &str, name: &str) -> Result<Option<String>, String> {
+fn read_string(subkey: &str, name: &str) -> Result<Option<String>, AppError> {
     use std::io::ErrorKind::NotFound;
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let key = match hkcu.open_subkey(subkey) {
@@ -246,7 +248,7 @@ fn read_string(subkey: &str, name: &str) -> Result<Option<String>, String> {
 /// Set background recording to `value` (0 = off, 1 = on) and verify by
 /// re-reading. Anything but 0/1 is refused before anything runs.
 /// In-process winreg: milliseconds per flip.
-pub fn set_dvr(value: u32) -> Result<TweakResult, String> {
+pub fn set_dvr(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_DVR_VALUE_INVALID".into());
     }
@@ -271,7 +273,7 @@ pub fn set_dvr(value: u32) -> Result<TweakResult, String> {
 /// key (verified live: Settings zeroes `01`, it never deletes the key).
 /// Only a truly missing key (feature not on this build) refuses, and that
 /// case hides the row in the UI anyway; the check stays as a race guard.
-pub fn set_storage_sense(value: u32) -> Result<TweakResult, String> {
+pub fn set_storage_sense(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_STORAGESENSE_VALUE_INVALID".into());
     }
@@ -282,11 +284,12 @@ pub fn set_storage_sense(value: u32) -> Result<TweakResult, String> {
     // current-value read; the WRITE below opens its own handle with
     // write access (os error 5 "Access is denied" is what writing through
     // the read-only handle produced - verified live on Win11).
-    let key = hkcu.open_subkey(SS_SUBKEY).map_err(|_| {
+    let key = hkcu.open_subkey(SS_SUBKEY).map_err(|e| {
         // key truly missing: Storage Sense is not on this build - do not
         // create a policy key a Windows build never had
-        super::logging::warn("tweak storagesense refused: policy key missing on this build");
-        "TWEAK_STORAGE_SENSE_UNAVAILABLE".to_string()
+        let detail = format!("open {SS_SUBKEY}: {e}");
+        super::logging::warn(&format!("tweak storagesense refused: {detail}"));
+        AppError::with_detail("TWEAK_STORAGE_SENSE_UNAVAILABLE", detail)
     })?;
     let current: Option<u32> = match key.get_value(SS_NAME) {
         Ok(v) => Some(v),
@@ -336,7 +339,7 @@ pub fn set_storage_sense(value: u32) -> Result<TweakResult, String> {
 /// offers no transaction here): if the second write fails, the first
 /// stays changed and the result reports verified=false. Callers must
 /// treat verified=false as "state unknown, re-read", never as success.
-pub fn set_game_mode(value: u32) -> Result<TweakResult, String> {
+pub fn set_game_mode(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_GAMEMODE_VALUE_INVALID".into());
     }
@@ -364,7 +367,7 @@ pub fn set_game_mode(value: u32) -> Result<TweakResult, String> {
 /// installed between the read and the flip is covered, a removed one is
 /// simply skipped by the resolver. Zero resolved exes refuses - writing
 /// blind is worse than refusing loudly.
-pub fn set_gpu_pref(value: u32) -> Result<TweakResult, String> {
+pub fn set_gpu_pref(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_GPUPREF_VALUE_INVALID".into());
     }
@@ -419,7 +422,7 @@ pub fn set_gpu_pref(value: u32) -> Result<TweakResult, String> {
 /// Anything but 0/1 is refused before anything runs. Other compatibility
 /// flags on the same values are preserved byte-for-byte in content; an
 /// emptied value is deleted rather than left as a bare "~".
-pub fn set_fso(value: u32) -> Result<TweakResult, String> {
+pub fn set_fso(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_FSO_VALUE_INVALID".into());
     }
@@ -465,7 +468,7 @@ pub fn set_fso(value: u32) -> Result<TweakResult, String> {
 /// NOTE: the three mouse values are written sequentially (no registry
 /// transaction exists): a mid-way failure leaves a partial state and the
 /// result reports verified=false for the caller to re-read.
-pub fn set_mouse_accel(value: u32) -> Result<TweakResult, String> {
+pub fn set_mouse_accel(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_MOUSE_VALUE_INVALID".into());
     }
@@ -504,7 +507,7 @@ pub fn set_mouse_accel(value: u32) -> Result<TweakResult, String> {
 /// would diverge from OS behavior for no reason. Win11+ only, enforced
 /// here as well as in the read path (defense in depth against a
 /// compromised/buggy frontend calling the command directly).
-pub fn set_windowed_opt(value: u32) -> Result<TweakResult, String> {
+pub fn set_windowed_opt(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_WINDOWEDOPT_VALUE_INVALID".into());
     }
@@ -567,7 +570,7 @@ fn hklm_dword(subkey: &str, name: &str) -> Option<u32> {
 /// configured HVCI has no key at all), writes the explicit state, and
 /// verifies by re-reading the CONFIG (the live state only follows after
 /// a reboot - the UI names that wait instead of claiming success).
-fn set_memory_integrity(value: u32) -> Result<TweakResult, String> {
+fn set_memory_integrity(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_MEMORYINTEGRITY_VALUE_INVALID".into());
     }
@@ -605,7 +608,7 @@ fn set_memory_integrity(value: u32) -> Result<TweakResult, String> {
 /// Elevated Memory Integrity flip: UAC spawn, then the SAME verify the
 /// child ran (config re-read, unprivileged). Cancellation passes through
 /// verbatim for the UI's silent rollback, like the power plan.
-fn set_tweak_elevated_memory_integrity(value: u32) -> Result<TweakResult, String> {
+fn set_tweak_elevated_memory_integrity(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_MEMORYINTEGRITY_VALUE_INVALID".into());
     }
@@ -627,7 +630,7 @@ fn set_tweak_elevated_memory_integrity(value: u32) -> Result<TweakResult, String
 /// Dispatch a set by id. Elevated ids run through the elevate module
 /// (same binary re-run elevated); everything else writes directly.
 /// Unknown ids (and out-of-range values) fail before anything runs.
-pub fn set_tweak(id: &str, value: u32) -> Result<TweakResult, String> {
+pub fn set_tweak(id: &str, value: u32) -> Result<TweakResult, AppError> {
     if super::elevate::is_elevated_id(id) {
         return set_tweak_elevated(id, value);
     }
@@ -642,7 +645,7 @@ pub fn set_tweak(id: &str, value: u32) -> Result<TweakResult, String> {
 /// the USER's file - an elevated child writing it would leave an
 /// admin-owned file future unprivileged writes cannot touch). The child
 /// touches power schemes only, never settings.
-fn set_tweak_elevated(id: &str, value: u32) -> Result<TweakResult, String> {
+fn set_tweak_elevated(id: &str, value: u32) -> Result<TweakResult, AppError> {
     if id == POWERPLAN_ID {
         return set_tweak_elevated_powerplan(value);
     }
@@ -652,7 +655,7 @@ fn set_tweak_elevated(id: &str, value: u32) -> Result<TweakResult, String> {
     Err("TWEAK_ELEVATED_UNSUPPORTED".into())
 }
 
-fn set_tweak_elevated_powerplan(value: u32) -> Result<TweakResult, String> {
+fn set_tweak_elevated_powerplan(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_POWERPLAN_VALUE_INVALID".into());
     }
@@ -720,7 +723,7 @@ fn set_tweak_elevated_powerplan(value: u32) -> Result<TweakResult, String> {
 /// One powercfg call with fixed args (native exe, NO_WINDOW, no shell -
 /// the same discipline as the panel opener; PowerShell never enters the
 /// write path). Reads need no elevation; writes run elevated (child).
-fn powercfg(args: &[&str]) -> Result<String, String> {
+fn powercfg(args: &[&str]) -> Result<String, AppError> {
     // absolute System32 path (never a bare name): elevated runs must not
     // resolve through any caller-visible search order
     let out = std::process::Command::new(super::system::system32_exe("powercfg.exe"))
@@ -737,16 +740,17 @@ fn powercfg(args: &[&str]) -> Result<String, String> {
             )
         })?;
     if !out.status.success() {
-        super::logging::warn(&format!(
+        let detail = format!(
             "powercfg {} exited {}",
             args.join(" "),
             out.status.code().unwrap_or(-1)
-        ));
-        return Err("TWEAK_POWERCFG_FAILED".into());
+        );
+        super::logging::warn(&detail);
+        return Err(AppError::with_detail("TWEAK_POWERCFG_FAILED", detail));
     }
     String::from_utf8(out.stdout).map_err(|_| {
         super::logging::warn("powercfg output was not UTF-8");
-        "TWEAK_POWERCFG_FAILED".to_string()
+        AppError::with_detail("TWEAK_POWERCFG_FAILED", "powercfg output was not UTF-8")
     })
 }
 
@@ -793,7 +797,7 @@ fn power_enable_target(list: &[(String, String)]) -> PowerEnableTarget {
 /// when zero performance plans exist); OFF = the stored previous plan
 /// via power_restore_target. Verified by re-reading the active scheme,
 /// like every other setter here.
-pub fn set_power_plan(value: u32) -> Result<TweakResult, String> {
+pub fn set_power_plan(value: u32) -> Result<TweakResult, AppError> {
     if value > 1 {
         return Err("TWEAK_POWERPLAN_VALUE_INVALID".into());
     }
@@ -879,7 +883,7 @@ fn drive_id_string(drive: [u8; 2]) -> String {
     String::from_utf8_lossy(&drive).into_owned()
 }
 
-fn parse_request_mode(raw: &str) -> Result<PagefileRequestMode, String> {
+fn parse_request_mode(raw: &str) -> Result<PagefileRequestMode, AppError> {
     match raw.trim() {
         "system" => Ok(PagefileRequestMode::System),
         "custom" => Ok(PagefileRequestMode::Custom),
@@ -899,7 +903,7 @@ pub fn validate_pagefile_sizes(
     min_raw: &str,
     max_raw: &str,
     free_mb: Option<u64>,
-) -> Result<(u32, u32), String> {
+) -> Result<(u32, u32), AppError> {
     let digits = |s: &str| !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit());
     if !digits(min_raw) {
         return Err("PF_INITIAL_INVALID".into());
@@ -907,7 +911,7 @@ pub fn validate_pagefile_sizes(
     if !digits(max_raw) {
         return Err("PF_MAX_INVALID".into());
     }
-    let free = free_mb.ok_or_else(|| "PF_NO_SPACE".to_string())?;
+    let free = free_mb.ok_or_else(|| AppError::new("PF_NO_SPACE"))?;
     let min_mb: u64 = min_raw.parse().unwrap_or(u64::MAX);
     let max_mb: u64 = max_raw.parse().unwrap_or(u64::MAX);
     // 10 digits can exceed the DWORD the registry actually stores:
@@ -924,8 +928,8 @@ pub fn validate_pagefile_sizes(
     if max_mb < min_mb || max_mb > free {
         return Err("PF_MAX_INVALID".into());
     }
-    let lo = u32::try_from(min_mb).map_err(|_| "PF_INITIAL_INVALID".to_string())?;
-    let hi = u32::try_from(max_mb).map_err(|_| "PF_MAX_INVALID".to_string())?;
+    let lo = u32::try_from(min_mb).map_err(|_| AppError::new("PF_INITIAL_INVALID"))?;
+    let hi = u32::try_from(max_mb).map_err(|_| AppError::new("PF_MAX_INVALID"))?;
     Ok((lo, hi))
 }
 
@@ -941,7 +945,7 @@ pub fn validate_pagefile_apply(
     max_raw: &str,
     drives: &[String],
     free_mb: Option<u64>,
-) -> Result<ValidatedPagefileApply, String> {
+) -> Result<ValidatedPagefileApply, AppError> {
     if automatic {
         return Ok(ValidatedPagefileApply {
             automatic: true,
@@ -951,7 +955,7 @@ pub fn validate_pagefile_apply(
             max_mb: 0,
         });
     }
-    let drive = normalize_drive_id(drive_raw).ok_or_else(|| "PF_DRIVE_INVALID".to_string())?;
+    let drive = normalize_drive_id(drive_raw).ok_or_else(|| AppError::new("PF_DRIVE_INVALID"))?;
     if !drives.iter().any(|d| d == &drive_id_string(drive)) {
         return Err("PF_DRIVE_INVALID".into());
     }
@@ -991,7 +995,7 @@ pub fn pagefile_warning(mode: PagefileRequestMode, max_mb: u32) -> Option<String
 /// failure Windows is known for. Any failure past validation is the one
 /// write key: past this point the request was legitimate, only the
 /// machine refused it.
-fn write_pagefile_raw(valid: &ValidatedPagefileApply) -> Result<(), String> {
+fn write_pagefile_raw(valid: &ValidatedPagefileApply) -> Result<(), AppError> {
     use winreg::enums::HKEY_LOCAL_MACHINE;
     let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
     // SET for the writes plus QUERY for the entries read below: a
@@ -1002,16 +1006,29 @@ fn write_pagefile_raw(valid: &ValidatedPagefileApply) -> Result<(), String> {
             r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
             winreg::enums::KEY_SET_VALUE | winreg::enums::KEY_QUERY_VALUE,
         )
-        .map_err(|_| "PF_WRITE_FAILED".to_string())?;
+        .map_err(|e| {
+            AppError::with_detail(
+                "PF_WRITE_FAILED",
+                format!("open Memory Management key: {e}"),
+            )
+        })?;
     // Read the flag up front as a readability gate: the child will be
     // asked to mutate this key, and a key we cannot query is not one we
     // can honestly mutate either. (Writes go entries-first, flag-last.)
-    let _flag_readable: u32 = key
-        .get_value("AutomaticManagedPagefile")
-        .map_err(|_| "PF_WRITE_FAILED".to_string())?;
+    let _flag_readable: u32 = key.get_value("AutomaticManagedPagefile").map_err(|e| {
+        AppError::with_detail(
+            "PF_WRITE_FAILED",
+            format!("read AutomaticManagedPagefile: {e}"),
+        )
+    })?;
     if valid.automatic {
         key.set_value("AutomaticManagedPagefile", &(valid.automatic as u32))
-            .map_err(|_| "PF_WRITE_FAILED".to_string())?;
+            .map_err(|e| {
+                AppError::with_detail(
+                    "PF_WRITE_FAILED",
+                    format!("write AutomaticManagedPagefile: {e}"),
+                )
+            })?;
         return Ok(());
     }
     let drive = drive_id_string(valid.drive);
@@ -1022,18 +1039,27 @@ fn write_pagefile_raw(valid: &ValidatedPagefileApply) -> Result<(), String> {
         // present but unreadable (wrong type, ACL weirdness): refuse
         // rather than rebuild the list from nothing and orphan the real
         // files Windows manages
-        Err(_) => return Err("PF_WRITE_FAILED".into()),
+        Err(e) => {
+            return Err(AppError::with_detail(
+                "PF_WRITE_FAILED",
+                format!("read PagingFiles: {e}"),
+            ))
+        }
     };
     let entries = rebuild_pagefile_entries(current, &drive, valid.mode, valid.min_mb, valid.max_mb);
     // Entries FIRST, the global flag LAST: if the elevated child is
     // killed between the two writes, the machine stays on automatic
     // management (flag still 1, stale entries ignored) instead of a
     // half-applied state with no pagefile at all.
-    if key.set_value("PagingFiles", &entries).is_err() {
-        return Err("PF_WRITE_FAILED".into());
-    }
+    key.set_value("PagingFiles", &entries)
+        .map_err(|e| AppError::with_detail("PF_WRITE_FAILED", format!("write PagingFiles: {e}")))?;
     key.set_value("AutomaticManagedPagefile", &(valid.automatic as u32))
-        .map_err(|_| "PF_WRITE_FAILED".to_string())?;
+        .map_err(|e| {
+            AppError::with_detail(
+                "PF_WRITE_FAILED",
+                format!("write AutomaticManagedPagefile: {e}"),
+            )
+        })?;
     Ok(())
 }
 
@@ -1118,12 +1144,13 @@ pub fn set_pagefile_settings(
     mode_raw: &str,
     min_raw: &str,
     max_raw: &str,
-) -> Result<TweakResult, String> {
+) -> Result<TweakResult, AppError> {
     let drives = super::system::fixed_drives();
     if drives.is_empty() {
         return Err("PF_READ_FAILED".into());
     }
-    let normalized = normalize_drive_id(drive_raw).ok_or_else(|| "PF_DRIVE_INVALID".to_string())?;
+    let normalized =
+        normalize_drive_id(drive_raw).ok_or_else(|| AppError::new("PF_DRIVE_INVALID"))?;
     let free = if automatic {
         None
     } else {
@@ -1156,7 +1183,7 @@ pub fn validate_pagefile_settings(
     mode_raw: &str,
     min_raw: &str,
     max_raw: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, AppError> {
     if automatic {
         return Ok(None);
     }
@@ -1164,7 +1191,8 @@ pub fn validate_pagefile_settings(
     if drives.is_empty() {
         return Err("PF_READ_FAILED".into());
     }
-    let normalized = normalize_drive_id(drive_raw).ok_or_else(|| "PF_DRIVE_INVALID".to_string())?;
+    let normalized =
+        normalize_drive_id(drive_raw).ok_or_else(|| AppError::new("PF_DRIVE_INVALID"))?;
     let free = super::system::drive_free_mb_for(&drive_id_string(normalized));
     let valid =
         validate_pagefile_apply(false, drive_raw, mode_raw, min_raw, max_raw, &drives, free)?;
@@ -1182,12 +1210,13 @@ pub fn set_pagefile_settings_parent(
     mode_raw: &str,
     min_raw: &str,
     max_raw: &str,
-) -> Result<TweakResult, String> {
+) -> Result<TweakResult, AppError> {
     let drives = super::system::fixed_drives();
     if drives.is_empty() {
         return Err("PF_READ_FAILED".into());
     }
-    let normalized = normalize_drive_id(drive_raw).ok_or_else(|| "PF_DRIVE_INVALID".to_string())?;
+    let normalized =
+        normalize_drive_id(drive_raw).ok_or_else(|| AppError::new("PF_DRIVE_INVALID"))?;
     let free = if automatic {
         None
     } else {
@@ -1217,7 +1246,10 @@ pub fn set_pagefile_settings_parent(
         valid.max_mb,
     )?;
     if code != 0 {
-        return Err("PF_WRITE_FAILED".into());
+        return Err(AppError::with_detail(
+            "PF_WRITE_FAILED",
+            format!("elevated write exited {code}"),
+        ));
     }
     let verified = pagefile_matches(&valid);
     // the pending-reboot badge is for a VERIFIED write only: marking it
@@ -1253,7 +1285,7 @@ fn mark_pending_restart() {
     }
 }
 
-pub fn set_tweak_direct(id: &str, value: u32) -> Result<TweakResult, String> {
+pub fn set_tweak_direct(id: &str, value: u32) -> Result<TweakResult, AppError> {
     match id {
         DVR_ID => set_dvr(value),
         SS_ID => set_storage_sense(value),
@@ -1344,11 +1376,18 @@ mod tests {
             ("memoryintegrity", "TWEAK_MEMORYINTEGRITY_VALUE_INVALID"),
         ] {
             assert_eq!(
-                set_tweak(id, 2).unwrap_err(),
+                set_tweak(id, 2).unwrap_err().code,
                 want,
                 "id {id} mis-dispatched"
             );
         }
+    }
+
+    #[test]
+    fn registry_failure_keeps_code_and_technical_detail() {
+        let err = reg_error("TWEAK_WRITE_FAILED", "open key", &"access denied");
+        assert_eq!(err.code, "TWEAK_WRITE_FAILED");
+        assert_eq!(err.detail.as_deref(), Some("open key: access denied"));
     }
 
     #[test]
@@ -1435,64 +1474,84 @@ mod tests {
         assert_eq!(validate_pagefile_sizes("16", "16", free), Ok((16, 16)));
         // 10 digits overflowing u32: refused as out-of-range, never wrapped
         assert_eq!(
-            validate_pagefile_sizes("42949672960", "42949672960", free).unwrap_err(),
+            validate_pagefile_sizes("42949672960", "42949672960", free)
+                .unwrap_err()
+                .code,
             "PF_INITIAL_INVALID"
         );
         // non-digits (the UI filters these, this is the second gate)
         assert_eq!(
-            validate_pagefile_sizes("1a", "4096", free).unwrap_err(),
+            validate_pagefile_sizes("1a", "4096", free)
+                .unwrap_err()
+                .code,
             "PF_INITIAL_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes("", "4096", free).unwrap_err(),
+            validate_pagefile_sizes("", "4096", free).unwrap_err().code,
             "PF_INITIAL_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes("1024", "", free).unwrap_err(),
+            validate_pagefile_sizes("1024", "", free).unwrap_err().code,
             "PF_MAX_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes(" 1024", "4096", free).unwrap_err(),
+            validate_pagefile_sizes(" 1024", "4096", free)
+                .unwrap_err()
+                .code,
             "PF_INITIAL_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes("10.5", "4096", free).unwrap_err(),
+            validate_pagefile_sizes("10.5", "4096", free)
+                .unwrap_err()
+                .code,
             "PF_INITIAL_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes("-5", "4096", free).unwrap_err(),
+            validate_pagefile_sizes("-5", "4096", free)
+                .unwrap_err()
+                .code,
             "PF_INITIAL_INVALID"
         );
         // below the 16MB floor (1 and 15 both refuse; 16 passes)
         assert_eq!(
-            validate_pagefile_sizes("1", "4096", free).unwrap_err(),
+            validate_pagefile_sizes("1", "4096", free).unwrap_err().code,
             "PF_INITIAL_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes("15", "4096", free).unwrap_err(),
+            validate_pagefile_sizes("15", "4096", free)
+                .unwrap_err()
+                .code,
             "PF_INITIAL_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes("0", "0", free).unwrap_err(),
+            validate_pagefile_sizes("0", "0", free).unwrap_err().code,
             "PF_INITIAL_INVALID"
         );
         // max below min
         assert_eq!(
-            validate_pagefile_sizes("4096", "1024", free).unwrap_err(),
+            validate_pagefile_sizes("4096", "1024", free)
+                .unwrap_err()
+                .code,
             "PF_MAX_INVALID"
         );
         // beyond free space on either side
         assert_eq!(
-            validate_pagefile_sizes("400000", "400000", free).unwrap_err(),
+            validate_pagefile_sizes("400000", "400000", free)
+                .unwrap_err()
+                .code,
             "PF_INITIAL_INVALID"
         );
         assert_eq!(
-            validate_pagefile_sizes("1024", "400000", free).unwrap_err(),
+            validate_pagefile_sizes("1024", "400000", free)
+                .unwrap_err()
+                .code,
             "PF_MAX_INVALID"
         );
         // unknown free space refuses blind (a bound must never be guessed)
         assert_eq!(
-            validate_pagefile_sizes("1024", "4096", None).unwrap_err(),
+            validate_pagefile_sizes("1024", "4096", None)
+                .unwrap_err()
+                .code,
             "PF_NO_SPACE"
         );
     }
@@ -1508,7 +1567,9 @@ mod tests {
         // (surrounding whitespace trims; the id itself must be exact)
         for bad in ["", "C", "C:\\", "CC:", "1:", "E:"] {
             assert_eq!(
-                validate_pagefile_apply(false, bad, "system", "0", "0", &drives, free).unwrap_err(),
+                validate_pagefile_apply(false, bad, "system", "0", "0", &drives, free)
+                    .unwrap_err()
+                    .code,
                 "PF_DRIVE_INVALID",
                 "drive {bad:?} must refuse"
             );
@@ -1520,11 +1581,15 @@ mod tests {
         assert_eq!(v.mode, PagefileRequestMode::System);
         // the mode word is closed: only the dialog's three options
         assert_eq!(
-            validate_pagefile_apply(false, "C:", "auto", "0", "0", &drives, free).unwrap_err(),
+            validate_pagefile_apply(false, "C:", "auto", "0", "0", &drives, free)
+                .unwrap_err()
+                .code,
             "PF_MODE_INVALID"
         );
         assert_eq!(
-            validate_pagefile_apply(false, "C:", "System", "0", "0", &drives, free).unwrap_err(),
+            validate_pagefile_apply(false, "C:", "System", "0", "0", &drives, free)
+                .unwrap_err()
+                .code,
             "PF_MODE_INVALID"
         );
         // system and off carry no sizes (garbage sizes never reach a write)
@@ -1537,7 +1602,8 @@ mod tests {
         assert_eq!((v.min_mb, v.max_mb), (1024, 4096));
         assert_eq!(
             validate_pagefile_apply(false, "D:", "custom", "1024", "4096", &drives, None)
-                .unwrap_err(),
+                .unwrap_err()
+                .code,
             "PF_NO_SPACE"
         );
     }

@@ -65,6 +65,34 @@ describe("ToolsView page file editor", () => {
     expect(screen.queryByText(en.tweakPfApply)).toBeNull();
   });
 
+  it("a structured read failure maps its code and hides technical detail", async () => {
+    const user = userEvent.setup();
+    apiMock.pagefileSettings.mockRejectedValue({
+      code: "PF_READ_FAILED",
+      detail: "registry read failed at RegistryOpen",
+    });
+    await openPagefile(user);
+    await screen.findByText(en.errors.PF_READ_FAILED);
+    expect(screen.queryByText(/RegistryOpen/)).toBeNull();
+    expect(screen.queryByText(en.tweakPfApply)).toBeNull();
+  });
+
+  it("a structured write failure shows the translated copy", async () => {
+    const user = userEvent.setup();
+    apiMock.pagefileSettings.mockResolvedValue(pagefileSettings());
+    apiMock.validatePagefileSettings.mockResolvedValue(null);
+    apiMock.applyPagefileSettings.mockRejectedValue({
+      code: "PF_WRITE_FAILED",
+      detail: "elevated write exited 5",
+    });
+    await openPagefile(user);
+    const box = await screen.findByRole("checkbox", { name: en.tweakPfAutoLabel });
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: en.tweakPfApply }));
+    await screen.findByText(en.errors.PF_WRITE_FAILED);
+    expect(screen.queryByText(/exited 5/)).toBeNull();
+  });
+
   it("drives are one tab stop and arrow to the next drive", async () => {
     const user = userEvent.setup();
     apiMock.pagefileSettings.mockResolvedValue(

@@ -276,21 +276,24 @@ async fn tweak_states() -> engine::system::TweakStates {
 }
 
 #[tauri::command]
-async fn set_tweak(id: String, value: u32) -> Result<engine::tweaks::TweakResult, String> {
+async fn set_tweak(id: String, value: u32) -> Result<engine::tweaks::TweakResult, AppError> {
     let _t = engine::logging::timed("ipc: set_tweak");
     // a registry write must never stall the UI: blocking pool like the rest
     let res = tauri::async_runtime::spawn_blocking(move || engine::tweaks::set_tweak(&id, value))
         .await
-        .map_err(|e| format!("set tweak task failed: {e}"));
+        .map_err(|e| {
+            AppError::with_detail("TWEAK_WRITE_FAILED", format!("set tweak task failed: {e}"))
+        })
+        .and_then(|r| r);
     log_err("set_tweak", &res);
-    res?
+    res
 }
 
 /// The Virtual Memory-style editor's single read: the global automatic
 /// flag plus one live state per fixed drive. SYNC like tweak_states
 /// (registry + two native calls, microseconds, in-process).
 #[tauri::command]
-fn pagefile_settings() -> Result<engine::system::PagefileSettings, String> {
+fn pagefile_settings() -> Result<engine::system::PagefileSettings, AppError> {
     engine::system::pagefile_settings()
 }
 
@@ -304,7 +307,7 @@ fn validate_pagefile_settings(
     mode: String,
     min_mb: String,
     max_mb: String,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, AppError> {
     engine::tweaks::validate_pagefile_settings(automatic, &drive, &mode, &min_mb, &max_mb)
 }
 
@@ -317,15 +320,16 @@ async fn apply_pagefile_settings(
     mode: String,
     min_mb: String,
     max_mb: String,
-) -> Result<engine::tweaks::TweakResult, String> {
+) -> Result<engine::tweaks::TweakResult, AppError> {
     let _t = engine::logging::timed("ipc: apply_pagefile_settings");
     let res = tauri::async_runtime::spawn_blocking(move || {
         engine::tweaks::set_pagefile_settings_parent(automatic, &drive, &mode, &min_mb, &max_mb)
     })
     .await
-    .map_err(|e| format!("set pagefile task failed: {e}"));
+    .map_err(|e| AppError::with_detail("PF_WRITE_FAILED", format!("set pagefile task failed: {e}")))
+    .and_then(|r| r);
     log_err("apply_pagefile_settings", &res);
-    res?
+    res
 }
 
 /// Storage sweep scan: measures the three quick places (user temp, system
