@@ -14,6 +14,7 @@ const base = read("src/styles/base.css");
 const shell = read("src/styles/shell.css");
 const components = read("src/styles/components.css");
 const pages = read("src/styles/pages.css");
+const pagefile = read("src/views/tools/PagefileEditor.tsx");
 const welcome = read("src/styles/welcome.css");
 const indexHtml = read("index.html");
 const sweep = read("src/views/tools/SweepSection.tsx");
@@ -29,6 +30,21 @@ describe("soft-fill surface contract", () => {
     expect(components).toMatch(
       /\.inset-list\s*\{[^}]*background: var\(--bg-2\);[^}]*border: none;/,
     );
+  });
+});
+
+describe("page-file control surfaces", () => {
+  it("uses a soft selected-drive fill and preserves input focus rings", () => {
+    expect(pages).toMatch(
+      /\.pf-drive\.is-selected\s*\{[^}]*background: var\(--primary-dim\);[^}]*border-color: transparent;/,
+    );
+    expect(pages).not.toMatch(
+      /\.pf-drive\.is-selected\s*\{[^}]*box-shadow:/,
+    );
+    expect(pages).toMatch(
+      /\.pf-field input\s*\{[^}]*border: 1px solid var\(--border\);/,
+    );
+    expect(pagefile.match(/className="focus-ring"/g)).toHaveLength(2);
   });
 });
 
