@@ -273,13 +273,14 @@ pub enum SessionStatus {
 
 /// Why a session ended - the UI explains instead of staying silent.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum StopReason {
     /// the user pressed Stop
     Manual,
     /// the auto-stop timer expired
     AutoStop,
     /// GameLoop's process died mid-session - report saved, nothing to watch
+    #[serde(rename = "gameloop_closed")]
     GameLoopClosed,
 }
 

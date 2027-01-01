@@ -69,7 +69,9 @@ pub struct StartupEntry {
     /// admin-locked overlay (01/08/09): shown greyed with its reason,
     /// never flippable by design
     pub locked: bool,
-    /// resolved exe for the icon extractor (None = glyph fallback)
+    /// resolved exe for the icon extractor (None = glyph fallback); the
+    /// path stays in the engine, only the paintable URL crosses the bridge
+    #[serde(skip_serializing)]
     pub exe_path: Option<String>,
     /// paintable icon URL (None = glyph fallback)
     pub icon_url: Option<String>,
@@ -935,6 +937,21 @@ mod tests {
         assert_eq!(lnk_target(&[0u8; 10]), None);
         assert_eq!(lnk_target(&[0x4Du8; 76]), None);
         assert_eq!(lnk_target(&b[..80]), None);
+    }
+
+    #[test]
+    fn exe_path_never_crosses_the_bridge() {
+        let entry = StartupEntry {
+            id: "user:App".into(),
+            name: "App".into(),
+            enabled: true,
+            locked: false,
+            exe_path: Some(r"C:\Users\player\App\app.exe".into()),
+            icon_url: Some("data:image/png;base64,AAAA".into()),
+        };
+        let value = serde_json::to_value(&entry).unwrap();
+        assert!(value.get("exe_path").is_none());
+        assert_eq!(value["icon_url"], "data:image/png;base64,AAAA");
     }
 
     #[test]
